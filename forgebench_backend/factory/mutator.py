@@ -10,12 +10,11 @@ import ast
 import math
 import random
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from .packager import with_solution
-from .schemas import Candidate, MutantResult, MutationReport, ProfileReport, compute_reward, dump_json, run
+from .schemas import Candidate, MutantResult, MutationReport, ProfileReport, compute_reward, dump_json, rmtree_force, run
 from .synthesizer import (
     _env_for,
     apply_patch,
@@ -231,7 +230,7 @@ def mutate(
         for rel, lines in sorted(added_lines(cand.patch).items()):
             pool_muts += generate_mutations(rel, (base / rel).read_text(encoding="utf-8"), lines)
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        rmtree_force(base, ignore_errors=True)
 
     results: list[MutantResult] = []
     candidates = select_mutants(pool_muts, pool, tid)
@@ -253,7 +252,7 @@ def mutate(
                 try:
                     reward, _ = harbor_trial(tmp, "oracle", evidence / "jobs" / tid, mid)
                 finally:
-                    shutil.rmtree(tmp, ignore_errors=True)
+                    rmtree_force(tmp, ignore_errors=True)
                 by = ""
             else:
                 report = run_suite(
@@ -282,7 +281,7 @@ def mutate(
                 )
             )
         finally:
-            shutil.rmtree(tree, ignore_errors=True)
+            rmtree_force(tree, ignore_errors=True)
 
     killed = sum(r.killed for r in results)
     rate = killed / len(results) if results else 0.0

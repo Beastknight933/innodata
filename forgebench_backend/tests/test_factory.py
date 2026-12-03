@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,8 @@ from factory.schemas import (
     compute_reward,
     dump_json,
     load_json,
+    rmtree_force,
+    run,
     venv_python,
 )
 
@@ -239,8 +242,8 @@ def test_test_sh_has_exit_trap_and_pinned_checkout():
     assert "\r" not in s
     bash = shutil.which("bash")
     if bash is not None:
-        proc = subprocess.run([bash, "-n", "-s"], input=s, text=True, capture_output=True)
-        assert proc.returncode == 0, proc.stderr
+        proc = subprocess.run([bash, "-n", "-s"], input=s.encode("utf-8"), capture_output=True)
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
 
 
 def test_added_lines_and_mutation_generation():
@@ -300,6 +303,25 @@ def test_venv_python_cross_platform(tmp_path):
     (win_dir / "Scripts").mkdir(parents=True)
     (win_dir / "Scripts" / "python.exe").write_text("", encoding="utf-8")
     assert venv_python(win_dir) == win_dir / "Scripts" / "python.exe"
+
+
+def test_rmtree_force_clears_readonly_files(tmp_path):
+    ro_dir = tmp_path / "pack"
+    ro_dir.mkdir()
+    ro_file = ro_dir / "pack.idx"
+    ro_file.write_bytes(b"idx")
+    os.chmod(ro_file, stat.S_IREAD)
+    rmtree_force(ro_dir)
+    assert not ro_dir.exists()
+
+
+def test_run_preserves_lf_on_stdin():
+    proc = run(
+        [sys.executable, "-c", "import sys; data = sys.stdin.buffer.read(); sys.stdout.write(repr(data))"],
+        input_text="line1\nline2\n",
+        check=True,
+    )
+    assert proc.stdout == "b'line1\\nline2\\n'"
 
 
 def test_llm_extract_json_handles_fences_prose_and_empty():

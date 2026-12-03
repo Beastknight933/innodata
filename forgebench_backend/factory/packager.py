@@ -13,7 +13,6 @@ tasks/<id>/
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 import tomli_w
@@ -30,6 +29,7 @@ from .schemas import (
     PYTEST_VERSION,
     PYTHON_IMAGE,
     Candidate,
+    rmtree_force,
     write_lf,
 )
 
@@ -168,8 +168,7 @@ def task_toml(cand: Candidate, difficulty: str = "medium") -> str:
 
 def build_task(cand: Candidate, tasks_dir: Path) -> Path:
     root = tasks_dir / cand.task_id
-    if root.exists():
-        shutil.rmtree(root)
+    rmtree_force(root)
     write_lf(root / "task.toml", task_toml(cand))
     write_lf(root / "instruction.md", cand.spec.instruction_md)
     write_lf(
@@ -198,8 +197,9 @@ def assert_lf_only(root: Path) -> None:
 
 def with_solution(task_dir: Path, patch: str, dest: Path) -> Path:
     """Copy a task folder and replace its solution/solve.sh patch (used by mutator)."""
-    if dest.exists():
-        shutil.rmtree(dest)
+    import shutil
+
+    rmtree_force(dest)
     shutil.copytree(task_dir, dest)
     write_lf(dest / "solution" / "solve.sh", solve_sh(patch), executable=True)
     return dest

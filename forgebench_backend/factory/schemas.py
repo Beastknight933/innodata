@@ -9,6 +9,8 @@ import inspect
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Literal
@@ -47,21 +49,27 @@ def run(
     check: bool = False,
     input_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command without a shell, returning a CompletedProcess even on timeout."""
+    """Run a command without a shell, using UTF-8 LF-safe pipes on all platforms."""
     full_env = {**os.environ, **(env or {})}
+    stdin_bytes = input_text.encode("utf-8") if input_text is not None else None
     try:
-        proc = subprocess.run(
+        raw = subprocess.run(
             cmd,
             cwd=str(cwd) if cwd else None,
             env=full_env,
             capture_output=True,
-            text=True,
             timeout=timeout,
-            input=input_text,
+            input=stdin_bytes,
+        )
+        proc = subprocess.CompletedProcess(
+            cmd,
+            raw.returncode,
+            raw.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n"),
+            raw.stderr.decode("utf-8", errors="replace").replace("\r\n", "\n"),
         )
     except subprocess.TimeoutExpired as exc:
-        out = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        err = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        err = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         proc = subprocess.CompletedProcess(cmd, 124, out, err + f"\nTIMEOUT after {timeout}s")
     if check and proc.returncode != 0:
         raise RuntimeError(
@@ -79,6 +87,28 @@ def write_lf(path: str | Path, text: str, executable: bool = False) -> None:
         fh.write(data)
     if executable:
         p.chmod(0o755)
+
+
+def rmtree_force(path: str | Path, ignore_errors: bool = False) -> None:
+    """Remove a directory tree, clearing read-only bits (e.g., Git packfiles on Windows)."""
+    p = Path(path)
+    if not p.exists():
+        return
+
+    def _handle(func, target, exc):
+        if isinstance(exc, PermissionError):
+            try:
+                os.chmod(target, stat.S_IWRITE)
+                func(target)
+                return
+            except OSError:
+                if ignore_errors:
+                    return
+                raise
+        if not ignore_errors:
+            raise exc
+
+    shutil.rmtree(p, onexc=_handle)
 
 
 def venv_python(venv_dir: Path) -> Path:

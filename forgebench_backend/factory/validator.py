@@ -6,7 +6,9 @@ Failures feed a concise digest back into ``synthesizer.repair``, re-package, and
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 
@@ -18,6 +20,7 @@ from .schemas import (
     ValidationReport,
     compute_reward,
     dump_json,
+    rmtree_force,
     run,
 )
 from .synthesizer import apply_patch, make_sandbox, repair, run_suite
@@ -32,8 +35,16 @@ def docker_available() -> bool:
         return False
 
 
+def _harbor_bin() -> str | None:
+    found = shutil.which("harbor")
+    if found:
+        return found
+    sibling = Path(sys.executable).parent / ("harbor.exe" if os.name == "nt" else "harbor")
+    return str(sibling) if sibling.is_file() else None
+
+
 def harbor_available() -> bool:
-    return shutil.which("harbor") is not None
+    return _harbor_bin() is not None
 
 
 def _resolve_runner(runner: str) -> str:
@@ -66,11 +77,12 @@ def _local_lint_task(task_dir: Path) -> tuple[bool, list[str]]:
 
 
 def lint_task(task_dir: Path, runner: str = "harbor") -> tuple[bool, list[str]]:
-    if not harbor_available():
+    harbor_bin = _harbor_bin()
+    if not harbor_bin:
         if runner == "local":
             return _local_lint_task(task_dir)
         return False, ["harbor CLI not found on PATH"]
-    cmd = ["harbor", "lint", "--json", str(task_dir)]
+    cmd = [harbor_bin, "lint", "--json", str(task_dir)]
     for rule in LINT_IGNORE:
         cmd += ["--ignore", rule]
     p = run(cmd, timeout=120)
@@ -99,10 +111,11 @@ def harbor_trial(
     """Run one Harbor trial and return ``(reward, digest_text)``."""
     jobs = jobs_root / name
     if jobs.exists():
-        shutil.rmtree(jobs)
+        rmtree_force(jobs)
+    harbor_bin = _harbor_bin() or "harbor"
     p = run(
         [
-            "harbor",
+            harbor_bin,
             "run",
             "-p",
             str(task_dir),
@@ -157,7 +170,7 @@ def local_trial(
         ]
         return reward, f"failing: {bad[:10]}" if (reward != (0.0 if agent == "nop" else 1.0)) else ""
     finally:
-        shutil.rmtree(tree, ignore_errors=True)
+        rmtree_force(tree, ignore_errors=True)
 
 
 def validate(

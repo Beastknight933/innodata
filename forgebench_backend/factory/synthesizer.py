@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 import json
 import re
-import shutil
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -28,6 +27,7 @@ from .schemas import (
     SpecAuditItem,
     TaskSpec,
     dump_json,
+    rmtree_force,
     run,
     task_module_name,
     write_lf,
@@ -45,8 +45,7 @@ class EditError(Exception):
 # ------------------------------------------------------------------ sandbox + edits
 def make_sandbox(repo: Path, dest: Path) -> Path:
     """Create a fresh LF-normalized clone of the pinned Click commit."""
-    if dest.exists():
-        shutil.rmtree(dest)
+    rmtree_force(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     run(["git", "clone", "-q", "--no-checkout", str(repo), str(dest)], check=True, timeout=300)
     run(["git", "config", "core.autocrlf", "false"], cwd=dest)
@@ -100,7 +99,7 @@ def git_apply_check(repo: Path, patch: str, scratch: Path) -> tuple[bool, str]:
         p = run(["git", "apply", "--check", "-"], cwd=fresh, input_text=patch)
         return p.returncode == 0, (p.stderr or p.stdout).strip()[:1500]
     finally:
-        shutil.rmtree(fresh, ignore_errors=True)
+        rmtree_force(fresh, ignore_errors=True)
 
 
 def apply_patch(tree: Path, patch: str) -> None:
@@ -453,7 +452,7 @@ def evaluate_edit_set(
             gate("nop_all_fail", not not_failed, f"on the unmodified repo these did not FAIL: {not_failed[:6]}")
             nop_fail_msgs = {i: _failure_text(nop_report, i) for i in feature_ids}
         finally:
-            shutil.rmtree(nop, ignore_errors=True)
+            rmtree_force(nop, ignore_errors=True)
 
         sol = make_sandbox(repo, sandbox_root / f"{tid}-verify")
         try:
@@ -473,9 +472,9 @@ def evaluate_edit_set(
             leak = lint_instruction(spec.instruction_md, spec.public_api, known, solution_patch=patch)
             gate("leak_lint", leak.passed, "; ".join(leak.violations))
         finally:
-            shutil.rmtree(sol, ignore_errors=True)
+            rmtree_force(sol, ignore_errors=True)
     finally:
-        shutil.rmtree(sb, ignore_errors=True)
+        rmtree_force(sb, ignore_errors=True)
     return patch, feature_ids, p2p, gates, nop_fail_msgs
 
 
@@ -571,7 +570,7 @@ def synthesize(
             save_candidate(cand, artifacts)
             return cand
     finally:
-        shutil.rmtree(base, ignore_errors=True)
+        rmtree_force(base, ignore_errors=True)
     raise SystemExit(f"synthesis of {tid} failed after {max_attempts} attempts: {last}")
 
 
