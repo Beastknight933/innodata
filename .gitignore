@@ -1,0 +1,14 @@
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+forgebench_backend/artifacts/venv/
+forgebench_backend/artifacts/sandbox/
+forgebench_backend/artifacts/click-base/
+forgebench_backend/artifacts/profile_runs/
+forgebench_backend/evidence/jobs/
+click-base/

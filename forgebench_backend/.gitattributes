@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.sh text=auto eol=lf
+*.toml text=auto eol=lf
+*.md text=auto eol=lf
+*.py text=auto eol=lf
+*.patch text=auto eol=lf
+Dockerfile text=auto eol=lf
