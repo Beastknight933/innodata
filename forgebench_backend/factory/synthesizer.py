@@ -109,11 +109,11 @@ def apply_patch(tree: Path, patch: str) -> None:
 def compile_changed(sandbox: Path) -> list[str]:
     errs = []
     files = (
-        run(["git", "diff", "--name-only"], cwd=sandbox).stdout.split()
-        + run(["git", "ls-files", "--others", "--exclude-standard"], cwd=sandbox).stdout.split()
+        run(["git", "diff", "--name-only"], cwd=sandbox).stdout.splitlines()
+        + run(["git", "ls-files", "--others", "--exclude-standard"], cwd=sandbox).stdout.splitlines()
     )
     for f in files:
-        if f.endswith(".py"):
+        if f.endswith(".py") and (sandbox / f).exists():
             try:
                 compile((sandbox / f).read_text(encoding="utf-8"), f, "exec")
             except SyntaxError as exc:
@@ -132,24 +132,29 @@ def check_test_file(content: str, profile: ProfileReport, api: list[PublicApi]) 
     except SyntaxError as exc:
         return [f"test file does not parse: {exc}"]
     problems: list[str] = []
-    existing = {s.qualname.split(".")[-1] for syms in profile.symbol_map.values() for s in syms} | set(profile.exports)
+    existing = (
+        {s.qualname.split(".")[-1] for syms in profile.symbol_map.values() for s in syms}
+        | set(profile.exports)
+        | {m.split(".")[-1] for m in profile.symbol_map if "." in m}
+    )
     new_names = {a.attr for a in api if a.change == "add"}
-    for node in tree.body:
+    for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             mod = (node.module or "").split(".")[0]
             if mod in FORBIDDEN_TEST_IMPORTS:
                 problems.append(f"forbidden module import `{mod}` (determinism)")
-            if mod == "click":
-                for a in node.names:
-                    if a.name in new_names or a.name not in existing:
-                        problems.append(
-                            f"module-level `from click... import {a.name}`: import new/unknown symbols "
-                            "INSIDE test functions so collection survives the nop baseline"
-                        )
         elif isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[0] in FORBIDDEN_TEST_IMPORTS:
                     problems.append(f"forbidden module import `{a.name}` (determinism)")
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "click":
+            for a in node.names:
+                if a.name in new_names or a.name not in existing:
+                    problems.append(
+                        f"module-level `from click... import {a.name}`: import new/unknown symbols "
+                        "INSIDE test functions so collection survives the nop baseline"
+                    )
     names = list_test_functions(tree)
     if len(names) < 4:
         problems.append(f"only {len(names)} test functions; need >= 4")

@@ -211,12 +211,23 @@ def test_linter_patch_aware_copy_detection():
 
 
 def test_test_file_rules():
-    prof = ProfileReport.model_construct(symbol_map={}, exports=["Command"])
+    prof = ProfileReport.model_construct(symbol_map={"click.testing": []}, exports=["Command"])
     top = "from click.utils import truncate_text\n\n\ndef test_a():\n    assert truncate_text\n"
     probs = syn.check_test_file(top, prof, API)
     assert any("INSIDE test functions" in p for p in probs)
     assert any("only 1 test functions" in p for p in probs)
     assert syn.check_test_file("import time\n", prof, API)
+
+    nested = (
+        "from click import testing\n\n"
+        "def test_1():\n    import socket\n    assert testing and socket\n"
+        "def test_2():\n    assert True\n"
+        "def test_3():\n    assert True\n"
+        "def test_4():\n    assert True\n"
+    )
+    nested_probs = syn.check_test_file(nested, prof, API)
+    assert any("forbidden module import `socket`" in p for p in nested_probs)
+    assert not any("INSIDE test functions" in p for p in nested_probs)
 
 
 def test_static_spec_audit_flags_unstated_literals():
@@ -330,11 +341,115 @@ def test_llm_extract_json_handles_fences_prose_and_empty():
     assert llm_mod.extract_json('Here it is:\n```json\n{"a": 1}\n```') == {"a": 1}
     assert llm_mod.extract_json('prefix {"k": "v"} suffix') == {"k": "v"}
 
+    inner_fences = '```json\n{"instruction_md": "Example:\\n```python\\ndef f(): ...\\n```\\nEnd"}\n```'
+    assert llm_mod.extract_json(inner_fences) == {"instruction_md": "Example:\n```python\ndef f(): ...\n```\nEnd"}
+
+    prose_inner = 'Draft:\n```json\n{"instruction_md": "```python\\nx = 1\\n```"}\n```\nDone.'
+    assert llm_mod.extract_json(prose_inner) == {"instruction_md": "```python\nx = 1\n```"}
+
     try:
         import json_repair  # noqa: F401
     except ImportError:
         pytest.skip("json_repair not installed")
     assert llm_mod.extract_json('{"a": 1, "b": [2,]}') == {"a": 1, "b": [2]}
+
+
+def test_cli_run_all_is_error_tolerant_and_exports_evidence(tmp_path, monkeypatch):
+    from factory import cli as cli_mod
+    from factory import mutator as mut_mod
+    from factory import profiler as prof_mod
+
+    prof = ProfileReport(
+        expected_sha=CLICK_SHA,
+        head_sha=CLICK_SHA,
+        commit_ok=True,
+        tag_peels_to_sha=True,
+        worktree_clean=True,
+        python_version="3.12",
+        pytest_version="8.4.1",
+        runs=[],
+        deterministic=True,
+        flaky_tests=[],
+        p2p_universe=[],
+        exports=[],
+        symbol_map={},
+    )
+    prop1 = FeatureProposal(
+        id="task-one",
+        axis="types",
+        title="One",
+        summary="s1",
+        behaviors=["b1", "b2", "b3"],
+        public_api=API,
+        target_files=["src/click/utils.py"],
+        est_loc=20,
+    )
+    prop2 = prop1.model_copy(update={"id": "task-two", "axis": "options", "title": "Two"})
+    pl = Plan(
+        base_sha=CLICK_SHA,
+        main_head=CLICK_SHA,
+        main_checked=True,
+        proposals=[prop1, prop2],
+        verdicts=[],
+        selected=["task-one", "task-two"],
+    )
+    spec2 = TaskSpec(
+        task_id="task-two",
+        axis="options",
+        title="Two",
+        instruction_md=INSTRUCTION,
+        public_api=API,
+        behaviors=["b1", "b2", "b3"],
+        lint=LintResult(passed=True),
+    )
+    cand2 = Candidate(
+        task_id="task-two",
+        spec=spec2,
+        edit_set=EditSet(source_edits=[EDIT], test_content=TESTS, f2p=["test_short_text_unchanged"]),
+        patch="diff --git a/src/click/utils.py b/src/click/utils.py\n",
+        f2p=["tests/test_forge_task_two.py::test_short_text_unchanged"],
+        p2p=[],
+        test_module="test_forge_task_two",
+        gates=[GateResult(name="ok", passed=True)],
+        spec_audit=SpecAudit(passed=True, llm_ran=False),
+    )
+    vrep2 = ValidationReport(
+        task_id="task-two",
+        passed=True,
+        attempts=[ValidationAttempt(iteration=1, lint_passed=True, nop_reward=0.0, oracle_reward=1.0, passed=True, runner="local")],
+    )
+    mrep2 = MutationReport(
+        task_id="task-two",
+        results=[],
+        killed=3,
+        evaluated=3,
+        kill_rate=1.0,
+        passed=True,
+        runner="local",
+    )
+
+    monkeypatch.setattr(prof_mod, "profile", lambda repo, arts, runs=3: prof)
+    monkeypatch.setattr(prof_mod, "ensure_venv", lambda repo, venv: Path(sys.executable))
+    monkeypatch.setattr(plan_mod, "plan", lambda repo, p, arts, allow_no_main=False: pl)
+
+    def fake_gen_spec(prop, p, arts):
+        if prop.id == "task-one":
+            raise SystemExit("specifier failed")
+        return spec2
+
+    monkeypatch.setattr(spec_mod, "generate_spec", fake_gen_spec)
+    monkeypatch.setattr(syn, "synthesize", lambda s, p, r, a, py: cand2)
+    monkeypatch.setattr("factory.packager.build_task", lambda c, t: build_task(c, t))
+    monkeypatch.setattr(val_mod, "validate", lambda c, p, r, a, t, e, py, runner="auto": (c, vrep2))
+    monkeypatch.setattr(mut_mod, "mutate", lambda c, p, r, a, t, e, py, runner="auto": mrep2)
+
+    with pytest.raises(SystemExit, match="1 task failure"):
+        cli_mod.main(["--root", str(tmp_path), "--repo", str(tmp_path), "run-all", "--runner", "local"])
+
+    assert (tmp_path / "evidence" / "task-one" / "error.txt").exists()
+    assert (tmp_path / "evidence" / "summary.json").exists()
+    summary = json.loads((tmp_path / "evidence" / "summary.json").read_text(encoding="utf-8"))
+    assert len(summary["tasks"]) == 1 and summary["tasks"][0]["task_id"] == "task-two"
 
 
 def test_llm_complete_json_failover_and_logging(tmp_path, monkeypatch):

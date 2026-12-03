@@ -199,7 +199,11 @@ def select_mutants(muts: list[Mutation], n: int, seed: str) -> list[Mutation]:
 def _importable(py: Path, tree: Path) -> bool:
     return (
         run(
-            [str(py), "-c", "import click, click.core, click.types, click.termui, click.formatting"],
+            [
+                str(py),
+                "-c",
+                "import click, click.core, click.exceptions, click.formatting, click.parser, click.termui, click.testing, click.types, click.utils",
+            ],
             cwd=tree,
             env=_env_for(tree),
         ).returncode

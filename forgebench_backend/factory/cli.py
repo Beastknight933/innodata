@@ -56,10 +56,10 @@ def _ids(a: argparse.Namespace, p: dict[str, Path]) -> list[str]:
 # ------------------------------------------------------------------ commands
 def cmd_init_repo(a: argparse.Namespace) -> None:
     repo = Path(a.repo)
-    if not repo.exists():
+    if not (repo / ".git").exists():
         run(["git", "clone", "--no-checkout", CLICK_REPO_URL, str(repo)], check=True, timeout=600)
-        run(["git", "config", "core.autocrlf", "false"], cwd=repo, check=True)
-        run(["git", "config", "core.eol", "lf"], cwd=repo, check=True)
+    run(["git", "config", "core.autocrlf", "false"], cwd=repo, check=True)
+    run(["git", "config", "core.eol", "lf"], cwd=repo, check=True)
     run(["git", "checkout", "-q", CLICK_SHA], cwd=repo, check=True)
     print(f"{repo} @ {CLICK_SHA}")
 
@@ -172,39 +172,57 @@ def cmd_run_all(a: argparse.Namespace) -> None:
     with timed(ev, "2-plan"):
         pl = do_plan(p["repo"], prof, p["artifacts"], allow_no_main=a.allow_no_main)
     by_id = {x.id: x for x in pl.proposals}
+    from .schemas import write_lf
+
+    failures: list[str] = []
     for tid in pl.selected:
         print(f"== {tid}")
-        with timed(ev, "3-specify", tid):
-            spec = generate_spec(by_id[tid], prof, p["artifacts"])
-        with timed(ev, "4-synthesize", tid):
-            cand = synthesize(spec, prof, p["repo"], p["artifacts"], py)
-        with timed(ev, "5-package", tid):
-            build_task(cand, p["tasks"])
-        with timed(ev, "6-validate", tid):
-            cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-        for rnd in range(2):
-            with timed(ev, "7-mutate", tid):
-                mrep = mutate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-            if mrep.passed or rnd == 1:
-                break
-            survivors = [
-                f"{r.file}:{r.line} `{r.original}` -> `{r.mutated}` ({r.operator}) survived"
-                for r in mrep.results
-                if not r.killed
-            ]
-            cand = repair(
-                cand,
-                "Mutation gate failed (kill rate %.2f). Strengthen tests so these mutants of the "
-                "reference solution fail:\n- %s" % (mrep.kill_rate, "\n- ".join(survivors)),
-                prof,
-                p["repo"],
-                p["artifacts"],
-                py,
-            )
-            cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-        print(f"   validation={'PASS' if vrep.passed else 'FAIL'} mutation={'PASS' if mrep.passed else 'FAIL'}")
+        try:
+            with timed(ev, "3-specify", tid):
+                spec = generate_spec(by_id[tid], prof, p["artifacts"])
+            with timed(ev, "4-synthesize", tid):
+                cand = synthesize(spec, prof, p["repo"], p["artifacts"], py)
+            with timed(ev, "5-package", tid):
+                build_task(cand, p["tasks"])
+            with timed(ev, "6-validate", tid):
+                cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
+            for rnd in range(2):
+                with timed(ev, "7-mutate", tid):
+                    mrep = mutate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
+                if mrep.passed or rnd == 1:
+                    break
+                survivors = [
+                    f"{r.file}:{r.line} `{r.original}` -> `{r.mutated}` ({r.operator}) survived"
+                    for r in mrep.results
+                    if not r.killed
+                ]
+                detail = (
+                    "- " + "\n- ".join(survivors)
+                    if survivors
+                    else "- 0 compilable mutants evaluated; ensure source edits add testable logic under src/click/."
+                )
+                cand = repair(
+                    cand,
+                    f"Mutation gate failed (kill rate {mrep.kill_rate:.2f}). Strengthen tests so these mutants of the "
+                    f"reference solution fail:\n{detail}",
+                    prof,
+                    p["repo"],
+                    p["artifacts"],
+                    py,
+                )
+                cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
+            print(f"   validation={'PASS' if vrep.passed else 'FAIL'} mutation={'PASS' if mrep.passed else 'FAIL'}")
+            if not (vrep.passed and mrep.passed):
+                failures.append(tid)
+        except (SystemExit, Exception) as exc:
+            msg = f"{tid}: {exc}"
+            failures.append(msg)
+            write_lf(ev / tid / "error.txt", msg + "\n")
+            print(f"   ERROR: {msg}", file=sys.stderr)
     s = export(p["root"])
     print("certified:", s["certified"])
+    if failures:
+        raise SystemExit(f"run-all finished with {len(failures)} task failure(s): {failures}")
 
 
 def build_parser() -> argparse.ArgumentParser:

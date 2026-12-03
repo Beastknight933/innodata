@@ -52,8 +52,17 @@ def set_log_dir(path: str | Path) -> None:
     _LOG_DIR = Path(path)
 
 
+def _load_dotenv() -> None:
+    try:
+        from dotenv import load_dotenv  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    load_dotenv(override=False)
+
+
 def resolve_model() -> str:
     """FORGEBENCH_MODEL wins; otherwise pick by which provider key is set."""
+    _load_dotenv()
     if os.environ.get("FORGEBENCH_MODEL"):
         return os.environ["FORGEBENCH_MODEL"]
     for key, model in DEFAULT_MODELS.items():
@@ -76,30 +85,41 @@ def _repair_json(text: str) -> object | None:
     return None
 
 
+def _strip_outer_fence(text: str) -> str:
+    """Strip an outer markdown code fence without truncating inner fences inside JSON strings."""
+    if not text.startswith("```"):
+        return text
+    match = re.match(r"^```(?:[a-zA-Z0-9_-]+)?\s*\n?(.*)\n?```$", text, re.S)
+    return match.group(1).strip() if match else text
+
+
 def extract_json(text: str) -> object:
     """Parse JSON from a model reply, tolerating fences, prose, and minor syntax issues."""
     if not text or not text.strip():
         raise ValueError("empty model reply")
     cleaned = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.S)
-    if fence:
-        cleaned = fence.group(1).strip()
-    if not cleaned:
-        raise ValueError("empty JSON payload inside markdown fence")
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start != -1 and end > start:
-            candidate = cleaned[start : end + 1]
-            try:
-                return json.loads(candidate)
-            except json.JSONDecodeError:
-                repaired = _repair_json(candidate)
-                if repaired is not None:
-                    return repaired
-                raise
-        repaired = _repair_json(cleaned)
+        pass
+
+    unfenced = _strip_outer_fence(cleaned)
+    if not unfenced:
+        raise ValueError("empty JSON payload inside markdown fence")
+    try:
+        return json.loads(unfenced)
+    except json.JSONDecodeError:
+        for source in (unfenced, cleaned):
+            start, end = source.find("{"), source.rfind("}")
+            if start != -1 and end > start:
+                candidate = source[start : end + 1]
+                try:
+                    return json.loads(candidate)
+                except json.JSONDecodeError:
+                    repaired = _repair_json(candidate)
+                    if repaired is not None:
+                        return repaired
+        repaired = _repair_json(unfenced)
         if repaired is not None:
             return repaired
         raise

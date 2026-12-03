@@ -45,9 +45,11 @@ def verify_commit(repo: Path) -> dict:
 def ensure_venv(repo: Path, venv_dir: Path) -> Path:
     """Create (once) a venv with Click (editable) and the exact pinned pytest versions."""
     py = venv_python(venv_dir)
+    marker = venv_dir / ".forgebench_ready"
     if not py.exists():
         run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
         py = venv_python(venv_dir)
+    if not marker.exists():
         run(
             [
                 str(py),
@@ -67,6 +69,7 @@ def ensure_venv(repo: Path, venv_dir: Path) -> Path:
             check=True,
             timeout=600,
         )
+        marker.write_text(f"{PYTEST_VERSION},{PYTEST_JSON_REPORT_VERSION}\n", encoding="utf-8")
     return py
 
 

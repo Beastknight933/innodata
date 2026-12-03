@@ -15,7 +15,7 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-Configure an LLM provider via environment variables (never commit `.env` or keys):
+Configure an LLM provider via environment variables or a local `.env` file (never commit `.env` or keys):
 
 ```bash
 export GEMINI_API_KEY="..."
@@ -23,6 +23,8 @@ export FORGEBENCH_MODEL="gemini/gemini-3-flash-preview"
 export LITELLM_LOCAL_MODEL_COST_MAP=True
 # Alternatives: ANTHROPIC_API_KEY (anthropic/claude-sonnet-5-5), OPENROUTER_API_KEY (openrouter/qwen/qwen3-coder:free)
 ```
+
+> **Note:** Full Harbor container certification (`certified` in `evidence/summary.json`) requires Docker Engine + Harbor (recommended on WSL2 Ubuntu / Linux). Use `--runner local` on `validate` / `mutate` / `run-all` for offline debugging without Docker.
 
 ## Usage
 
