@@ -13,6 +13,7 @@ dependencies = [
     "tomli-w>=1.0",
     "litellm>=1.50",
     "json-repair>=0.30",
+    "python-dotenv>=1.0",
     "pytest>=8.0",
     "pytest-json-report>=1.5.0",
     "harbor==0.25.*",

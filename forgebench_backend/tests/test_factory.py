@@ -19,6 +19,7 @@ import pytest
 
 from factory import llm as llm_mod
 from factory import planner as plan_mod
+from factory import profiler as prof_mod
 from factory import reporter as rep_mod
 from factory import specifier as spec_mod
 from factory import synthesizer as syn
@@ -626,6 +627,11 @@ def test_packager_local_lint_and_reporter_certification(tmp_path):
 
 
 # ------------------------------------------------------------------ integration (real Click, real pytest)
+def _repo_py() -> Path:
+    assert REPO is not None
+    return prof_mod.ensure_venv(REPO, ROOT / "artifacts" / "venv")
+
+
 def _candidate(tmp_path):
     prof = load_json(ProfileReport, ROOT / "artifacts" / "profile.json")
     spec = TaskSpec(
@@ -649,7 +655,7 @@ def _candidate(tmp_path):
         ],
     )
     arts = tmp_path / "artifacts"
-    py = venv_python(ROOT / "artifacts" / "venv")
+    py = _repo_py()
     patch, f2p, p2p, gates, msgs = syn.evaluate_edit_set(spec, es, prof, REPO, arts, py)
     cand = Candidate(
         task_id=spec.task_id,
@@ -712,7 +718,7 @@ def test_gate_rejects_bad_solution(tmp_path):
             prof,
             REPO,
             tmp_path / "a",
-            venv_python(ROOT / "artifacts" / "venv"),
+            _repo_py(),
         )
     assert any(g.name == "solution_f2p_pass" and not g.passed for g in ei.value.gates)
 
@@ -749,7 +755,7 @@ def test_gate_rejects_test_that_passes_on_nop(tmp_path):
             prof,
             REPO,
             tmp_path / "a",
-            venv_python(ROOT / "artifacts" / "venv"),
+            _repo_py(),
         )
     assert any(g.name == "nop_all_fail" and not g.passed for g in ei.value.gates)
 

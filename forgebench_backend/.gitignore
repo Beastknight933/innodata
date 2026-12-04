@@ -8,6 +8,7 @@ __pycache__/
 artifacts/venv/
 artifacts/sandbox/
 artifacts/click-base/
+click-base/
 artifacts/profile_runs/
 evidence/jobs/
 dist/
