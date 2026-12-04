@@ -150,6 +150,32 @@ def test_llm_non_transient_error_does_not_failover(tmp_path, monkeypatch):
     assert calls == ["gemini/gemini-3-flash-preview"]
 
 
+def test_llm_transient_stream_disconnect_retries(tmp_path, monkeypatch):
+    class APIError(Exception):
+        status_code = None
+
+    calls = {"n": 0}
+
+    def fake_completion(**kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise APIError("peer closed connection without sending complete message body (incomplete chunked read)")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"passed": true, "violations": []}'))],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5),
+        )
+
+    fake_litellm = SimpleNamespace(completion=fake_completion, supports_response_schema=lambda model: False)
+    monkeypatch.setitem(sys.modules, "litellm", fake_litellm)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    monkeypatch.delenv("FORGEBENCH_MODEL", raising=False)
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda _: None)
+    llm_mod.set_log_dir(tmp_path / "ev")
+
+    res = llm_mod.complete_json("sys", "usr", sch.LintResult, stage="s", task_id="t")
+    assert res.passed is True and calls["n"] == 2
+
+
 def test_llm_retries_validation_error_and_handles_empty_choices(tmp_path, monkeypatch):
     responses = [
         SimpleNamespace(choices=[], usage=None),
@@ -368,6 +394,12 @@ def test_synthesizer_compile_changed_and_make_patch_rejects_cr(tmp_path):
     (repo / "src" / "click" / "broken.py").write_text("def bad(:\n", encoding="utf-8")
     errs = syn_mod.compile_changed(repo)
     assert any("broken.py" in e for e in errs)
+
+    # Regression: _read_target_files must accommodate full src/click/core.py (~149k chars) without truncating
+    large_src = "x = 1\n" * 25_000  # 150,000 chars
+    sch.write_lf(repo / "src" / "click" / "core.py", large_src)
+    rendered = syn_mod._read_target_files(repo, ["src/click/core.py"])
+    assert "truncated" not in rendered and len(rendered) > 149_000
 
 
 # ------------------------------------------------------------------ stage 5, 6, 7 & reporter units

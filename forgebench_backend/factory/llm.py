@@ -38,6 +38,7 @@ _TRANSIENT_ERRORS = {
     "RateLimitError",
     "APIConnectionError",
     "Timeout",
+    "InternalServerError",
 }
 
 _LOG_DIR = Path(os.environ.get("FORGEBENCH_EVIDENCE_DIR", "evidence"))
@@ -145,10 +146,17 @@ def _trace(stage: str, task_id: str | None, attempt: int, messages: list[dict], 
 
 
 def _is_transient(exc: Exception) -> bool:
-    if type(exc).__name__ in _TRANSIENT_ERRORS:
+    name = type(exc).__name__
+    if name in _TRANSIENT_ERRORS:
         return True
     status = getattr(exc, "status_code", None)
-    return status in (429, 503, 504)
+    if status in (429, 500, 502, 503, 504):
+        return True
+    if name == "APIError":
+        msg = str(exc).lower()
+        if any(s in msg for s in ("peer closed connection", "incomplete chunked read", "temporarily", "overloaded")):
+            return True
+    return False
 
 
 def _model_candidates(primary: str) -> list[str]:

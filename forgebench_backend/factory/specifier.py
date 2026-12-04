@@ -175,15 +175,31 @@ def generate_spec(
     feedback = ""
     result: LintResult | None = None
     text = ""
-    for _ in range(max_attempts):
-        draft = complete_json(SPEC_SYSTEM, user + feedback, _Draft, stage="specify", task_id=prop.id)
+    for attempt in range(max_attempts):
+        draft = complete_json(
+            SPEC_SYSTEM,
+            user + feedback,
+            _Draft,
+            stage="specify",
+            task_id=prop.id,
+            temperature=0.0 if attempt == 0 else 0.3,
+        )
         text = draft.instruction_md.replace("\r\n", "\n").strip() + "\n"
         result = lint_instruction(text, prop.public_api, known)
         if result.passed:
             break
+        bad_blocks = [b.strip()[:200] for b in _fences(text) if _code_has_body(b)]
+        block_hint = (
+            "\nOffending fenced block(s) detected:\n"
+            + "\n---\n".join(bad_blocks)
+            + "\nDo NOT use ``` fenced code blocks in `## Examples`; rewrite `## Examples` as plain prose or bullet points with inline backticks instead."
+            if bad_blocks
+            else ""
+        )
         feedback = (
             "\n\nYour previous draft was rejected by the linter:\n- "
             + "\n- ".join(result.violations)
+            + block_hint
             + "\nNote: in fenced code blocks (including ## Examples), only function/class signatures with `...` bodies "
             "or flat single-line calls with `# -> ...` comments are allowed (no `def` bodies, `return`, `assert`, or `raise`)."
             "\nFix every item and return the full corrected statement."

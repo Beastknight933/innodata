@@ -12,3 +12,12 @@
 {"stage":"3-specify","task_id":"group-default-callback","seconds":116.16}
 {"stage":"3-specify","task_id":"group-default-callback","seconds":76.84}
 {"stage":"4-synthesize","task_id":"regex-param-type","seconds":323.38}
+{"stage":"3-specify","task_id":"group-default-callback","seconds":85.36}
+{"stage":"3-specify","task_id":"group-default-callback","seconds":100.22}
+{"stage":"3-specify","task_id":"group-default-callback","seconds":32.64}
+{"stage":"4-synthesize","task_id":"option-depends-on","seconds":286.03}
+{"stage":"4-synthesize","task_id":"command-help-epilog","seconds":319.11}
+{"stage":"4-synthesize","task_id":"command-help-epilog","seconds":226.84}
+{"stage":"4-synthesize","task_id":"group-default-callback","seconds":181.17}
+{"stage":"4-synthesize","task_id":"cli-runner-capture-prompts","seconds":407.84}
+{"stage":"4-synthesize","task_id":"option-depends-on","seconds":430.17}

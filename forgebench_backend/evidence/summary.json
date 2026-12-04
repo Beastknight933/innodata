@@ -23,15 +23,15 @@
   "tasks": [],
   "certified": [],
   "llm": {
-    "calls": 32,
-    "prompt_tokens": 42944,
-    "completion_tokens": 48367,
-    "latency_s": 1353.9,
-    "failed_calls": 0
+    "calls": 46,
+    "prompt_tokens": 210300,
+    "completion_tokens": 107385,
+    "latency_s": 2967.8,
+    "failed_calls": 1
   },
   "stage_seconds": {
     "2-plan": 119.81,
-    "3-specify": 983.97,
-    "4-synthesize": 323.38
+    "3-specify": 1202.19,
+    "4-synthesize": 2174.54
   }
 }
