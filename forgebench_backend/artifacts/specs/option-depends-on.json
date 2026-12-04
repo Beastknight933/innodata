@@ -1,0 +1,25 @@
+{
+  "task_id": "option-depends-on",
+  "axis": "options",
+  "title": "Option.depends_on for conditional requirement",
+  "instruction_md": "Add a `depends_on` keyword argument to `click.core.Option` that makes an option conditionally required when another option is present on the command line. Existing behaviour of all other Option parameters and command parsing remains unchanged.\n\n## Interface\n```python\nimport collections.abc as cabc\nimport typing as t\n\ndef __init__(\n    self,\n    *param_decls: str,\n    depends_on: cabc.Sequence[str] | None = None,\n    **attrs: t.Any,\n) -> None: ...\n```\n\n## Behaviour\n1. When an option A has `depends_on=['--flag-b']` and `--flag-b` is present on the command line, option A becomes required; omitting it raises `MissingParameter`.\n2. When an option A has `depends_on=['--flag-b']` and `--flag-b` is absent, option A is optional and its default value is used.\n3. Multiple entries in `depends_on` are treated as logical OR: if any one of the referenced options is present, the option becomes required.\n4. The `depends_on` parameter accepts a sequence of option names (e.g., `['--verbose', '-v']`); each name must match an existing option in the same command.\n\n## Errors and edge cases\n- If `depends_on` references an option name that does not exist in the command, `Command` initialization raises `TypeError` with message `depends_on references unknown option: <name>`.\n- If `depends_on` is `None` or an empty sequence, the option behaves normally with no conditional requirement.\n- Circular dependencies between options are not validated; behaviour is undefined.\n\n## Examples\n```python\n@click.command()\n@click.option('--flag-b', is_flag=True)\n@click.option('--option-a', depends_on=['--flag-b'])\ndef cmd(option_a, flag_b):\n    ...\n\n# cmd() -> option_a uses default, no error\n# cmd --flag-b -> MissingParameter: option_a is required\n# cmd --flag-b --option-a value -> works\n```\n\n```python\n@click.command()\n@click.option('--verbose', '-v', is_flag=True)\n@click.option('--debug', is_flag=True)\n@click.option('--log-file', depends_on=['--verbose', '--debug'])\ndef cmd(log_file, verbose, debug):\n    ...\n\n# cmd -> log_file optional\n# cmd -v -> MissingParameter: log_file required\n# cmd --debug -> MissingParameter: log_file required\n```\n",
+  "public_api": [
+    {
+      "module": "click.core",
+      "qualname": "Option.__init__",
+      "change": "modify",
+      "signature": "def __init__(self, *param_decls: str, depends_on: cabc.Sequence[str] | None = None, **attrs: t.Any) -> None: ...",
+      "summary": "Option constructor gains depends_on parameter for conditional requirement."
+    }
+  ],
+  "behaviors": [
+    "When option A has depends_on=['--flag-b'] and --flag-b is present, option A becomes required (MissingParameter if omitted).",
+    "When option A has depends_on=['--flag-b'] and --flag-b is absent, option A is optional and its default is used.",
+    "When depends_on references a non-existent option name, Command initialization raises TypeError with message 'depends_on references unknown option: <name>'.",
+    "Multiple depends_on entries are treated as OR (any one present triggers requirement)."
+  ],
+  "lint": {
+    "passed": true,
+    "violations": []
+  }
+}

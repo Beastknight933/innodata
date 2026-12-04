@@ -23,7 +23,7 @@ T = TypeVar("T", bound=BaseModel)
 DEFAULT_MODELS = {
     "ANTHROPIC_API_KEY": "anthropic/claude-sonnet-5-5",
     "GEMINI_API_KEY": "gemini/gemini-3-flash-preview",
-    "OPENROUTER_API_KEY": "openrouter/qwen/qwen3-coder:free",
+    "OPENROUTER_API_KEY": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
 }
 
 GEMINI_FALLBACK_MODELS = [
@@ -54,19 +54,22 @@ def set_log_dir(path: str | Path) -> None:
 
 def _load_dotenv() -> None:
     try:
-        from dotenv import load_dotenv  # type: ignore[import-not-found]
+        from dotenv import find_dotenv, load_dotenv  # type: ignore[import-not-found]
     except ImportError:
         return
-    load_dotenv(override=False)
+    env_file = find_dotenv(usecwd=True)
+    if env_file:
+        load_dotenv(dotenv_path=env_file, override=False)
 
 
 def resolve_model() -> str:
     """FORGEBENCH_MODEL wins; otherwise pick by which provider key is set."""
     _load_dotenv()
-    if os.environ.get("FORGEBENCH_MODEL"):
-        return os.environ["FORGEBENCH_MODEL"]
+    model_override = os.environ.get("FORGEBENCH_MODEL", "").strip()
+    if model_override:
+        return model_override
     for key, model in DEFAULT_MODELS.items():
-        if os.environ.get(key):
+        if os.environ.get(key, "").strip():
             return model
     raise LLMError(
         "No LLM credentials: export GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENROUTER_API_KEY "
@@ -203,10 +206,9 @@ def complete_json(
     max_tokens: int = 16000,
 ) -> T:
     """Request JSON validating against ``model_cls``, retrying validation errors with feedback."""
+    primary_model = resolve_model()
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import litellm  # lazy import so offline tests and deterministic gates need no network/SDK
-
-    primary_model = resolve_model()
     schema = json.dumps(model_cls.model_json_schema(), indent=1)
     sys_msg = (
         system.rstrip()
@@ -225,7 +227,8 @@ def complete_json(
             litellm, primary_model, messages, model_cls, temperature, max_tokens
         )
         latency = time.monotonic() - t0
-        reply = resp.choices[0].message.content or ""
+        choices = getattr(resp, "choices", None) or []
+        reply = (choices[0].message.content or "") if choices else ""
         usage = getattr(resp, "usage", None)
         record = {
             "stage": stage,

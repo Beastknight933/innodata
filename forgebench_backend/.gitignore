@@ -10,5 +10,6 @@ artifacts/sandbox/
 artifacts/click-base/
 click-base/
 artifacts/profile_runs/
+artifacts/candidates/*/runs/
 evidence/jobs/
 dist/

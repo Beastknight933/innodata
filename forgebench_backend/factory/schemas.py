@@ -70,7 +70,12 @@ def run(
     except subprocess.TimeoutExpired as exc:
         out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         err = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        proc = subprocess.CompletedProcess(cmd, 124, out, err + f"\nTIMEOUT after {timeout}s")
+        proc = subprocess.CompletedProcess(
+            cmd,
+            124,
+            out.replace("\r\n", "\n"),
+            err.replace("\r\n", "\n") + f"\nTIMEOUT after {timeout}s",
+        )
     if check and proc.returncode != 0:
         raise RuntimeError(
             f"command failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
@@ -134,9 +139,9 @@ def compute_reward(report: dict | None, f2p: list[str], p2p: list[str]) -> float
     0.0 if the report is unusable or ANY pass_to_pass test is not 'passed';
     1.0 if every fail_to_pass test passed; else passed_f2p / total_f2p.
     """
-    if not report or not isinstance(report.get("tests"), list) or not f2p:
+    if not isinstance(report, dict) or not isinstance(report.get("tests"), list) or not f2p:
         return 0.0
-    outcome = {t.get("nodeid"): t.get("outcome") for t in report["tests"]}
+    outcome = {t.get("nodeid"): t.get("outcome") for t in report["tests"] if isinstance(t, dict)}
     for nodeid in p2p:
         if outcome.get(nodeid) != "passed":
             return 0.0
