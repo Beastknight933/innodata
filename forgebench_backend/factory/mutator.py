@@ -23,7 +23,7 @@ from .synthesizer import (
     make_sandbox,
     run_suite,
 )
-from .validator import docker_available, harbor_available, harbor_trial
+from .validator import harbor_trial, resolve_runner
 
 _CMP = {
     ast.Eq: ast.NotEq,
@@ -224,8 +224,7 @@ def mutate(
     pool: int = 12,
 ) -> MutationReport:
     repo, artifacts = repo.resolve(), artifacts.resolve()
-    if runner == "auto":
-        runner = "harbor" if (docker_available() and harbor_available()) else "local"
+    runner = resolve_runner(runner)
     tid = cand.task_id
     base = make_sandbox(repo, artifacts / "sandbox" / f"{tid}-mutbase")
     try:
@@ -244,6 +243,7 @@ def mutate(
         tree = make_sandbox(repo, artifacts / "sandbox" / f"{tid}-mut{idx}")
         try:
             apply_patch(tree, cand.patch)
+            # Skip stillborn mutants (syntax/import errors or unapplicable patches) so trivial crashes never inflate kill rate.
             if not apply_mutation(tree, m) or not _importable(py, tree):
                 continue
             mpatch = make_patch(tree)
@@ -269,6 +269,7 @@ def mutate(
                 reward = compute_reward(report, cand.f2p, cand.p2p)
                 out = {t["nodeid"]: t["outcome"] for t in report["tests"]}
                 by = "f2p" if any(out.get(i) != "passed" for i in cand.f2p) else ("p2p" if reward < 1.0 else "")
+            # Treat missing/errored container rewards (None) conservatively as unkilled so infra failures cannot pass the gate.
             killed = reward is not None and reward < 1.0
             results.append(
                 MutantResult(

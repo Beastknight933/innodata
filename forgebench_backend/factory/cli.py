@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -15,7 +16,9 @@ from .schemas import (
     ProfileReport,
     TaskSpec,
     load_json,
+    rmtree_force,
     run,
+    write_lf,
 )
 
 
@@ -151,6 +154,30 @@ def cmd_report(a: argparse.Namespace) -> None:
     print("certified:", s["certified"])
 
 
+def _quarantine_failed_task(staging_tasks: Path, tasks_dir: Path, evidence_dir: Path, tid: str) -> None:
+    """Move any failed/incomplete task bundle out of tasks/ into evidence/<tid>/failed_task/."""
+    dest = evidence_dir / tid / "failed_task"
+    for src in (staging_tasks / tid, tasks_dir / tid):
+        if src.exists():
+            rmtree_force(dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            break
+    rmtree_force(staging_tasks / tid)
+    rmtree_force(tasks_dir / tid)
+
+
+def _promote_validated_task(staging_tasks: Path, tasks_dir: Path, tid: str) -> None:
+    """Promote a validated task bundle from staging into tasks/."""
+    src = staging_tasks / tid
+    if not src.exists():
+        return
+    dst = tasks_dir / tid
+    rmtree_force(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+
+
 def cmd_run_all(a: argparse.Namespace) -> None:
     """Run stages 1-7 end to end with validation repair and mutation strengthening."""
     from .mutator import mutate
@@ -172,53 +199,71 @@ def cmd_run_all(a: argparse.Namespace) -> None:
     with timed(ev, "2-plan"):
         pl = do_plan(p["repo"], prof, p["artifacts"], allow_no_main=a.allow_no_main)
     by_id = {x.id: x for x in pl.proposals}
-    from .schemas import write_lf
+    staging_tasks = p["artifacts"] / "staging_tasks"
 
     failures: list[str] = []
     for tid in pl.selected:
         print(f"== {tid}")
+        # Clear any stale bundle or prior run artifacts for tid so earlier passes cannot leak into export().
+        rmtree_force(p["tasks"] / tid)
+        rmtree_force(staging_tasks / tid)
+        for stale in ("validation.json", "mutation.json", "error.txt"):
+            (ev / tid / stale).unlink(missing_ok=True)
+        rmtree_force(ev / tid / "failed_task")
         try:
             with timed(ev, "3-specify", tid):
                 spec = generate_spec(by_id[tid], prof, p["artifacts"])
             with timed(ev, "4-synthesize", tid):
                 cand = synthesize(spec, prof, p["repo"], p["artifacts"], py)
             with timed(ev, "5-package", tid):
-                build_task(cand, p["tasks"])
+                build_task(cand, staging_tasks)
             with timed(ev, "6-validate", tid):
-                cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-            for rnd in range(2):
-                with timed(ev, "7-mutate", tid):
-                    mrep = mutate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-                if mrep.passed or rnd == 1:
-                    break
-                survivors = [
-                    f"{r.file}:{r.line} `{r.original}` -> `{r.mutated}` ({r.operator}) survived"
-                    for r in mrep.results
-                    if not r.killed
-                ]
-                detail = (
-                    "- " + "\n- ".join(survivors)
-                    if survivors
-                    else "- 0 compilable mutants evaluated; ensure source edits add testable logic under src/click/."
-                )
-                cand = repair(
-                    cand,
-                    f"Mutation gate failed (kill rate {mrep.kill_rate:.2f}). Strengthen tests so these mutants of the "
-                    f"reference solution fail:\n{detail}",
-                    prof,
-                    p["repo"],
-                    p["artifacts"],
-                    py,
-                )
-                cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], p["tasks"], ev, py, runner=a.runner)
-            print(f"   validation={'PASS' if vrep.passed else 'FAIL'} mutation={'PASS' if mrep.passed else 'FAIL'}")
-            if not (vrep.passed and mrep.passed):
+                cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], staging_tasks, ev, py, runner=a.runner)
+            mrep = None
+            if vrep.passed:
+                for rnd in range(2):
+                    with timed(ev, "7-mutate", tid):
+                        mrep = mutate(cand, prof, p["repo"], p["artifacts"], staging_tasks, ev, py, runner=a.runner)
+                    if mrep.passed or rnd == 1:
+                        break
+                    survivors = [
+                        f"{r.file}:{r.line} `{r.original}` -> `{r.mutated}` ({r.operator}) survived"
+                        for r in mrep.results
+                        if not r.killed
+                    ]
+                    detail = (
+                        "- " + "\n- ".join(survivors)
+                        if survivors
+                        else "- 0 compilable mutants evaluated; ensure source edits add testable logic under src/click/."
+                    )
+                    cand = repair(
+                        cand,
+                        f"Mutation gate failed (kill rate {mrep.kill_rate:.2f}). Strengthen tests so these mutants of the "
+                        f"reference solution fail:\n{detail}",
+                        prof,
+                        p["repo"],
+                        p["artifacts"],
+                        py,
+                    )
+                    cand, vrep = validate(cand, prof, p["repo"], p["artifacts"], staging_tasks, ev, py, runner=a.runner)
+                    if not vrep.passed:
+                        break
+            print(f"   validation={'PASS' if vrep.passed else 'FAIL'} mutation={'PASS' if (mrep and mrep.passed) else 'FAIL'}")
+            if vrep.passed and mrep is not None and mrep.passed:
+                _promote_validated_task(staging_tasks, p["tasks"], tid)
+            else:
+                _quarantine_failed_task(staging_tasks, p["tasks"], ev, tid)
+                msg = f"{tid}: validation_passed={vrep.passed}, mutation_passed={bool(mrep and mrep.passed)}"
                 failures.append(tid)
+                write_lf(ev / tid / "error.txt", msg + "\n")
         except (SystemExit, Exception) as exc:
+            _quarantine_failed_task(staging_tasks, p["tasks"], ev, tid)
             msg = f"{tid}: {exc}"
             failures.append(msg)
             write_lf(ev / tid / "error.txt", msg + "\n")
             print(f"   ERROR: {msg}", file=sys.stderr)
+    if staging_tasks.exists() and not any(staging_tasks.iterdir()):
+        staging_tasks.rmdir()
     s = export(p["root"])
     print("certified:", s["certified"])
     if failures:

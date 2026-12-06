@@ -254,8 +254,13 @@ def test_test_sh_has_exit_trap_and_pinned_checkout():
     assert "\r" not in s
     bash = shutil.which("bash")
     if bash is not None:
-        proc = subprocess.run([bash, "-n", "-s"], input=s.encode("utf-8"), capture_output=True)
-        assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
+        try:
+            probe = subprocess.run([bash, "-c", "exit 0"], capture_output=True)
+        except OSError:
+            probe = None
+        if probe is not None and probe.returncode == 0:
+            proc = subprocess.run([bash, "-n", "-s"], input=s.encode("utf-8"), capture_output=True)
+            assert proc.returncode == 0, proc.stderr.decode("utf-8", errors="replace")
 
 
 def test_added_lines_and_mutation_generation():
@@ -274,19 +279,19 @@ def test_added_lines_and_mutation_generation():
     assert len({m.operator for m in a}) == 3
 
 
-def test_edit_validation_coerces_empty_search_and_rejects_malformed():
-    coerced_replace = EditOp(path="src/click/new.py", op="search_replace", search="", replace="x = 1\n")
-    assert coerced_replace.op == "full_file" and coerced_replace.content == "x = 1\n"
-
-    coerced_content = EditOp(path="src/click/new.py", op="search_replace", search=None, content="x = 2\n")
-    assert coerced_content.op == "full_file" and coerced_content.content == "x = 2\n"
-
+def test_edit_validation_rejects_malformed():
+    with pytest.raises(ValueError):
+        EditOp(path="src/click/new.py", op="search_replace", search="", replace="x = 1\n")
+    with pytest.raises(ValueError):
+        EditOp(path="src/click/new.py", op="search_replace", search=None, content="x = 2\n")
     with pytest.raises(ValueError):
         EditOp(path="src/click/a.py", op="search_replace", search="", replace=None)
     with pytest.raises(ValueError):
         EditOp(path="src/click/a.py", op="search_replace", search="abc", replace=None)
     with pytest.raises(ValueError):
         EditOp(path="src/click/a.py", op="full_file")
+    created = EditOp(path="src/click/new.py", op="full_file", content="x = 1\n")
+    assert created.op == "full_file" and created.content == "x = 1\n"
 
 
 def test_apply_edits_exactly_once_and_path_policy(tmp_path):

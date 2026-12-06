@@ -44,4 +44,4 @@ Individual stages (`profile`, `plan`, `specify`, `synthesize`, `package`, `valid
 pytest tests/
 ```
 
-Runs 26 offline unit tests without API keys or Docker. Set `FORGEBENCH_CLICK_REPO=<path-to-pinned-click>` with `artifacts/profile.json` present to enable the 4 real-Click integration tests (note: the committed `artifacts/profile.json` contains 2,434 Linux-passing `pass_to_pass` tests, so `solution_no_regression` integration checks require Linux/WSL2—on native Windows, Click skips 111 POSIX tests).
+Runs 49 offline unit and regression tests without API keys or Docker. Set `FORGEBENCH_CLICK_REPO=<path-to-pinned-click>` with `artifacts/profile.json` present to enable the 4 real-Click integration tests (note: the committed `artifacts/profile.json` contains 2,434 Linux-passing `pass_to_pass` tests, so `solution_no_regression` integration checks require Linux/WSL2—on native Windows, Click skips 111 POSIX tests).

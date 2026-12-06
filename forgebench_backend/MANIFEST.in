@@ -1,0 +1,23 @@
+include README.md
+include pyproject.toml
+include .gitignore
+include .gitattributes
+include artifacts/profile.json
+include artifacts/candidates/.gitkeep
+include artifacts/specs/.gitkeep
+include evidence/.gitkeep
+include tasks/.gitkeep
+recursive-include factory *.py
+recursive-include tests *.py
+prune .git
+prune .venv
+prune .pytest_cache
+prune dist
+prune click-base
+prune artifacts/venv
+prune artifacts/sandbox
+prune artifacts/staging_tasks
+prune artifacts/click-base
+prune artifacts/profile_runs
+prune evidence/jobs
+global-exclude __pycache__ *.py[cod] .env .env.* *.egg-info

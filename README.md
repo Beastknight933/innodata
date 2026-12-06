@@ -289,10 +289,10 @@ Every stage persists Pydantic-validated JSON artifacts under `forgebench_backend
 ```bash
 cd forgebench_backend
 
-# Offline unit suite (26 tests; no API key or Docker required)
+# Offline unit & regression suite (49 offline tests; no API key or Docker required)
 pytest tests/
 
-# Full suite including 4 real-Click integration tests (30 tests total; run in Linux/WSL2 against the Linux profile.json)
+# Full suite including 4 real-Click integration tests (53 tests total; run in Linux/WSL2 against the Linux profile.json)
 FORGEBENCH_CLICK_REPO=click-base pytest tests/
 ```
 
@@ -318,8 +318,9 @@ innodata/
     │   ├── reporter.py                  # Evidence packager (summary.json, EVIDENCE.md, timings)
     │   ├── llm.py                       # LiteLLM structured-JSON client, json-repair, failover & logger
     │   └── schemas.py                   # Strict Pydantic v2 models for all inter-stage JSON contracts
-    ├── tests/                           # Unit & integration test suite (26 offline + 4 Click integration)
-    │   └── test_factory.py
+    ├── tests/                           # Unit, regression & integration suites (49 offline + 4 Click integration)
+    │   ├── test_factory.py
+    │   └── test_regression.py
     ├── artifacts/                       # Intermediate pipeline outputs
     │   ├── profile.json                 # 2,434 deterministic P2P test IDs + AST symbol table
     │   ├── specs/                       # Per-task vetted TaskSpec JSON files
@@ -336,9 +337,9 @@ innodata/
 
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
-| `503 ServiceUnavailableError` on Gemini endpoints | Transient traffic spikes on preview models | `factory/llm.py` catches transient errors with exponential backoff and fails over across `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.7-flash`, and `gemini-2.5-pro`. |
-| `JSONDecodeError` or empty model reply | LLM emits trailing prose, unescaped quotes, or hits output limits | `factory/llm.py` enforces `response_format` when supported, strips outer markdown fences, repairs syntax via `json_repair`, and retries with validation feedback. |
-| `search_replace needs non-empty search` | Model omits `search` when creating a new file | `EditOp` in `factory/schemas.py` promotes empty-search edits to `op="full_file"` when `content` or `replace` is provided. |
+| `503 ServiceUnavailableError` on Gemini endpoints | Transient traffic spikes or deprecated preview models | When using default Gemini mode (`FORGEBENCH_MODEL` unset), `factory/llm.py` retries boundedly and fails over across `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.7-flash`, and `gemini-2.5-pro` within a strict call budget; explicit `FORGEBENCH_MODEL` pins are respected. |
+| `JSONDecodeError` or empty model reply | LLM emits trailing prose, unescaped quotes, or hits output limits | `factory/llm.py` enforces `response_format` when supported, strips outer markdown fences, scans valid JSON objects, repairs minor syntax via `json_repair`, and retries with validation feedback. |
+| `search_replace needs non-empty search` | Model omits `search` on `search_replace` instead of using `full_file` | `EditOp` in `factory/schemas.py` rejects empty-search `search_replace` edits so `complete_json` retries with validation feedback instead of silently overwriting existing files. |
 | `certified: []` after `run-all` | Docker daemon was not running or `--runner local` was used | Start Docker Engine and re-run `validate` / `mutate` / `report` using Harbor. |
 | `Failed to fetch remote model cost map` warning | LiteLLM GitHub pricing fetch timed out | Export `LITELLM_LOCAL_MODEL_COST_MAP=True` (also set by default in `factory/llm.py`). |
 

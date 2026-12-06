@@ -113,6 +113,7 @@ def novelty_gate(
     )
 
     if not main_checked or main_sha is None:
+        # Fail closed when origin/main cannot be checked so post-8.5.1 upstream features are not accidentally cloned.
         checks.append(
             GateCheck(
                 name="upstream_main",

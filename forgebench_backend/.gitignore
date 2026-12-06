@@ -7,6 +7,7 @@ __pycache__/
 *.egg-info/
 artifacts/venv/
 artifacts/sandbox/
+artifacts/staging_tasks/
 artifacts/click-base/
 click-base/
 artifacts/profile_runs/

@@ -126,6 +126,17 @@ def list_test_functions(tree: ast.Module) -> list[str]:
     return [n.name for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
 
 
+def _module_level_nodes(stmts: list[ast.stmt]):
+    """Yield module-scope statements including conditional/try branches, stopping at def/class."""
+    for node in stmts:
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.stmt):
+                yield from _module_level_nodes([child])
+
+
 def check_test_file(content: str, profile: ProfileReport, api: list[PublicApi]) -> list[str]:
     try:
         tree = ast.parse(content)
@@ -147,10 +158,10 @@ def check_test_file(content: str, profile: ProfileReport, api: list[PublicApi]) 
             for a in node.names:
                 if a.name.split(".")[0] in FORBIDDEN_TEST_IMPORTS:
                     problems.append(f"forbidden module import `{a.name}` (determinism)")
-    for node in tree.body:
+    for node in _module_level_nodes(tree.body):
         if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "click":
             for a in node.names:
-                if a.name in new_names or a.name not in existing:
+                if a.name == "*" or a.name in new_names or a.name not in existing:
                     problems.append(
                         f"module-level `from click... import {a.name}`: import new/unknown symbols "
                         "INSIDE test functions so collection survives the nop baseline"
@@ -175,6 +186,7 @@ def _env_for(tree: Path) -> dict[str, str]:
 
 
 def assert_click_from(py: Path, tree: Path) -> None:
+    # Guard against the shared venv's editable/installed Click shadowing the isolated sandbox checkout.
     out = run([str(py), "-c", "import click;print(click.__file__)"], cwd=tree, env=_env_for(tree), check=True).stdout.strip()
     if not Path(out).resolve().is_relative_to((tree / "src").resolve()):
         raise RuntimeError(f"venv imports click from {out}, not from sandbox {tree}")
@@ -447,6 +459,7 @@ def evaluate_edit_set(
         ok, detail = git_apply_check(repo, patch, sandbox_root / f"{tid}-applycheck")
         gate("patch_applies", ok, detail)
 
+        # Use separate disposable clones for nop and solution verification so neither tests/ nor bytecode leaks across runs.
         nop = make_sandbox(repo, sandbox_root / f"{tid}-nop")
         try:
             nop_report = run_suite(py, nop, mod, edit_set.test_content, work / "runs" / "nop.json")

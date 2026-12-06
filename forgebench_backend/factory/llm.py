@@ -38,9 +38,25 @@ _TRANSIENT_ERRORS = {
     "RateLimitError",
     "APIConnectionError",
     "Timeout",
+    "InternalServerError",
 }
 
+_AUTH_ERRORS = {
+    "AuthenticationError",
+    "PermissionDeniedError",
+}
+
+_MODEL_UNAVAILABLE_RE = re.compile(
+    r"(?:model(?:s/[^\s'\"]+)?\s+(?:is\s+)?(?:not\s+found|does\s+not\s+exist|not\s+supported|unavailable|unknown|deprecated)"
+    r"|unknown\s+model|invalid\s+model|model_not_found|unsupported\s+model)",
+    re.I,
+)
+
+MAX_API_CALLS_PER_COMPLETION = 8
+MAX_TOTAL_API_CALLS = 10
+
 _LOG_DIR = Path(os.environ.get("FORGEBENCH_EVIDENCE_DIR", "evidence"))
+_ROOT_DIR: Path | None = None
 
 
 class LLMError(RuntimeError):
@@ -48,8 +64,9 @@ class LLMError(RuntimeError):
 
 
 def set_log_dir(path: str | Path) -> None:
-    global _LOG_DIR
+    global _LOG_DIR, _ROOT_DIR
     _LOG_DIR = Path(path)
+    _ROOT_DIR = _LOG_DIR.parent
 
 
 def _load_dotenv() -> None:
@@ -57,21 +74,39 @@ def _load_dotenv() -> None:
         from dotenv import load_dotenv  # type: ignore[import-not-found]
     except ImportError:
         return
+    if _ROOT_DIR is not None:
+        root_env = _ROOT_DIR / ".env"
+        if root_env.is_file():
+            load_dotenv(dotenv_path=root_env, override=False)
     load_dotenv(override=False)
 
 
-def resolve_model() -> str:
-    """FORGEBENCH_MODEL wins; otherwise pick by which provider key is set."""
+def _resolve_model_policy() -> tuple[str, bool]:
+    """Return (selected_model, is_explicit_pin)."""
     _load_dotenv()
     if os.environ.get("FORGEBENCH_MODEL"):
-        return os.environ["FORGEBENCH_MODEL"]
+        return os.environ["FORGEBENCH_MODEL"], True
     for key, model in DEFAULT_MODELS.items():
         if os.environ.get(key):
-            return model
+            return model, False
     raise LLMError(
         "No LLM credentials: export GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENROUTER_API_KEY "
         "(or set FORGEBENCH_MODEL for a configured litellm provider)."
     )
+
+
+def resolve_model() -> str:
+    """FORGEBENCH_MODEL wins; otherwise pick by which provider key is set."""
+    return _resolve_model_policy()[0]
+
+
+def _sanitize_text(text: str) -> str:
+    cleaned = text
+    for env_key in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+        secret = os.environ.get(env_key, "")
+        if secret:
+            cleaned = cleaned.replace(secret, "[REDACTED]")
+    return cleaned
 
 
 def _repair_json(text: str) -> object | None:
@@ -93,6 +128,23 @@ def _strip_outer_fence(text: str) -> str:
     return match.group(1).strip() if match else text
 
 
+def _scan_json_object(source: str) -> dict | None:
+    """Find the first valid JSON object inside text, ignoring non-JSON `{prose}` braces."""
+    decoder = json.JSONDecoder()
+    idx = 0
+    while True:
+        pos = source.find("{", idx)
+        if pos == -1:
+            return None
+        try:
+            obj, _ = decoder.raw_decode(source, pos)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            pass
+        idx = pos + 1
+
+
 def extract_json(text: str) -> object:
     """Parse JSON from a model reply, tolerating fences, prose, and minor syntax issues."""
     if not text or not text.strip():
@@ -110,15 +162,16 @@ def extract_json(text: str) -> object:
         return json.loads(unfenced)
     except json.JSONDecodeError:
         for source in (unfenced, cleaned):
+            scanned = _scan_json_object(source)
+            if scanned is not None:
+                return scanned
+        for source in (unfenced, cleaned):
             start, end = source.find("{"), source.rfind("}")
             if start != -1 and end > start:
                 candidate = source[start : end + 1]
-                try:
-                    return json.loads(candidate)
-                except json.JSONDecodeError:
-                    repaired = _repair_json(candidate)
-                    if repaired is not None:
-                        return repaired
+                repaired = _repair_json(candidate)
+                if repaired is not None:
+                    return repaired
         repaired = _repair_json(unfenced)
         if repaired is not None:
             return repaired
@@ -141,15 +194,28 @@ def _trace(stage: str, task_id: str | None, attempt: int, messages: list[dict], 
     return name
 
 
-def _is_transient(exc: Exception) -> bool:
-    if type(exc).__name__ in _TRANSIENT_ERRORS:
-        return True
+def _classify_error(exc: Exception) -> str:
+    """Classify provider exceptions into auth, model_unavailable, transient, or bad_request."""
+    name = type(exc).__name__
     status = getattr(exc, "status_code", None)
-    return status in (429, 503, 504)
+    msg = str(exc)
+    if name in _AUTH_ERRORS or status in (401, 403):
+        return "auth"
+    if name == "NotFoundError" or status == 404:
+        return "model_unavailable"
+    if (name == "BadRequestError" or status == 400) and _MODEL_UNAVAILABLE_RE.search(msg):
+        return "model_unavailable"
+    if name in _TRANSIENT_ERRORS or status in (429, 500, 502, 503, 504):
+        return "transient"
+    return "bad_request"
 
 
-def _model_candidates(primary: str) -> list[str]:
-    if not primary.startswith("gemini/"):
+def _is_transient(exc: Exception) -> bool:
+    return _classify_error(exc) == "transient"
+
+
+def _model_candidates(primary: str, *, allow_failover: bool = False) -> list[str]:
+    if not allow_failover or not primary.startswith("gemini/"):
         return [primary]
     return [primary] + [m for m in GEMINI_FALLBACK_MODELS if m != primary]
 
@@ -162,12 +228,23 @@ def _completion_with_failover(
     temperature: float,
     max_tokens: int,
     retries_per_model: int = 3,
+    fallback_retries: int = 2,
     base_delay: float = 1.0,
+    allow_failover: bool = False,
+    max_total_calls: int = MAX_API_CALLS_PER_COMPLETION,
 ):
-    """Execute litellm.completion with exponential backoff and Gemini Flash failover."""
+    """Execute litellm.completion with bounded retries and explicit-policy Gemini failover."""
+    candidates = _model_candidates(primary_model, allow_failover=allow_failover)
     last_exc: Exception | None = None
-    for candidate_model in _model_candidates(primary_model):
-        for retry in range(retries_per_model):
+    attempts_used = 0
+    fallback_reasons: list[str] = []
+
+    for idx, candidate_model in enumerate(candidates):
+        if attempts_used >= max_total_calls:
+            break
+        per_model_cap = retries_per_model if idx == 0 else fallback_retries
+        retry = 0
+        while retry < per_model_cap and attempts_used < max_total_calls:
             kwargs: dict = {
                 "model": candidate_model,
                 "messages": messages,
@@ -179,16 +256,34 @@ def _completion_with_failover(
                     kwargs["response_format"] = model_cls
             except Exception:
                 pass
+            attempts_used += 1
             try:
-                return litellm_mod.completion(**kwargs), candidate_model
+                resp = litellm_mod.completion(**kwargs)
+                meta = {
+                    "selected_model": primary_model,
+                    "attempt_count": attempts_used,
+                    "fallback_reason": "; ".join(fallback_reasons),
+                }
+                return resp, candidate_model, meta
             except Exception as exc:
-                if not _is_transient(exc):
-                    raise
+                kind = _classify_error(exc)
                 last_exc = exc
-                if retry + 1 < retries_per_model:
-                    time.sleep(base_delay * (2**retry))
-    assert last_exc is not None
-    raise last_exc
+                if kind in ("auth", "bad_request"):
+                    raise
+                reason = _sanitize_text(f"{candidate_model}: {type(exc).__name__}: {str(exc)[:180]}")
+                if kind == "model_unavailable":
+                    fallback_reasons.append(reason)
+                    # Unavailable models cannot succeed on retry; immediately advance to next fallback.
+                    break
+                # Transient error: retry up to per_model_cap if budget remains, then fail over.
+                retry += 1
+                if retry < per_model_cap and attempts_used < max_total_calls:
+                    time.sleep(base_delay * (2 ** (retry - 1)))
+                else:
+                    fallback_reasons.append(reason)
+    if last_exc is not None:
+        raise last_exc
+    raise LLMError("API call budget exhausted before making completion request")
 
 
 def complete_json(
@@ -201,12 +296,19 @@ def complete_json(
     max_attempts: int = 3,
     temperature: float = 0.0,
     max_tokens: int = 16000,
+    max_api_calls: int = MAX_TOTAL_API_CALLS,
 ) -> T:
     """Request JSON validating against ``model_cls``, retrying validation errors with feedback."""
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import litellm  # lazy import so offline tests and deterministic gates need no network/SDK
 
-    primary_model = resolve_model()
+    primary_model, is_pinned = _resolve_model_policy()
+    opt_in = os.environ.get("FORGEBENCH_GEMINI_FALLBACK", "").strip().lower()
+    if is_pinned:
+        allow_failover = opt_in in ("1", "true", "yes")
+    else:
+        allow_failover = opt_in not in ("0", "false", "no")
+
     schema = json.dumps(model_cls.model_json_schema(), indent=1)
     sys_msg = (
         system.rstrip()
@@ -219,19 +321,50 @@ def complete_json(
         {"role": "user", "content": user},
     ]
     last_err = ""
+    total_api_calls = 0
     for attempt in range(1, max_attempts + 1):
+        remaining_budget = max_api_calls - total_api_calls
+        if remaining_budget <= 0:
+            raise LLMError(f"{stage}: global API call budget ({max_api_calls}) exhausted: {last_err}")
         t0 = time.monotonic()
-        resp, used_model = _completion_with_failover(
-            litellm, primary_model, messages, model_cls, temperature, max_tokens
-        )
+        try:
+            resp, used_model, meta = _completion_with_failover(
+                litellm,
+                primary_model,
+                messages,
+                model_cls,
+                temperature,
+                max_tokens,
+                allow_failover=allow_failover,
+                max_total_calls=min(MAX_API_CALLS_PER_COMPLETION, remaining_budget),
+            )
+        except Exception as exc:
+            _log_call(
+                {
+                    "stage": stage,
+                    "task_id": task_id,
+                    "selected_model": primary_model,
+                    "model": primary_model,
+                    "attempt": attempt,
+                    "latency_s": round(time.monotonic() - t0, 3),
+                    "ok": False,
+                    "error": _sanitize_text(f"{type(exc).__name__}: {exc}")[:500],
+                }
+            )
+            raise
+        total_api_calls += meta["attempt_count"]
         latency = time.monotonic() - t0
         reply = resp.choices[0].message.content or ""
         usage = getattr(resp, "usage", None)
         record = {
             "stage": stage,
             "task_id": task_id,
+            "selected_model": meta["selected_model"],
             "model": used_model,
+            "fallback_reason": meta["fallback_reason"],
             "attempt": attempt,
+            "attempt_count": meta["attempt_count"],
+            "total_api_calls": total_api_calls,
             "latency_s": round(latency, 3),
             "prompt_tokens": getattr(usage, "prompt_tokens", None),
             "completion_tokens": getattr(usage, "completion_tokens", None),
@@ -239,14 +372,14 @@ def complete_json(
         try:
             obj = model_cls.model_validate(extract_json(reply))
             record["ok"] = True
-            record["trace"] = _trace(stage, task_id, attempt, messages, reply)
+            record["trace"] = _trace(stage, task_id, attempt, messages, _sanitize_text(reply))
             _log_call(record)
             return obj
         except (json.JSONDecodeError, ValidationError, ValueError) as exc:
             last_err = str(exc)[:3000]
             record["ok"] = False
-            record["error"] = last_err[:500]
-            record["trace"] = _trace(stage, task_id, attempt, messages, reply)
+            record["error"] = _sanitize_text(last_err)[:500]
+            record["trace"] = _trace(stage, task_id, attempt, messages, _sanitize_text(reply))
             _log_call(record)
             messages = messages + [
                 {"role": "assistant", "content": reply},

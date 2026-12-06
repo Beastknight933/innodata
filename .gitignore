@@ -8,6 +8,7 @@ __pycache__/
 dist/
 forgebench_backend/artifacts/venv/
 forgebench_backend/artifacts/sandbox/
+forgebench_backend/artifacts/staging_tasks/
 forgebench_backend/artifacts/click-base/
 forgebench_backend/artifacts/profile_runs/
 forgebench_backend/evidence/jobs/

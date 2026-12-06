@@ -257,7 +257,7 @@ class TaskSpec(_M):
 
 
 class EditOp(_M):
-    """Structured source edit; coerces empty-search edits to full_file creation."""
+    """Structured source edit: exact `search_replace` or `full_file` creation/replacement."""
 
     path: str
     op: Literal["search_replace", "full_file"]
@@ -267,21 +267,7 @@ class EditOp(_M):
 
     @model_validator(mode="after")
     def _shape(self) -> "EditOp":
-        if self.op == "search_replace" and not self.search:
-            # Models sometimes omit `search` when creating a new file; promote to full_file when content is present.
-            if self.content is not None:
-                self.op = "full_file"
-                self.search = None
-                self.replace = None
-                return self
-            if self.replace:
-                self.op = "full_file"
-                self.content = self.replace
-                self.search = None
-                self.replace = None
-                return self
-            raise ValueError("search_replace needs non-empty `search` and a `replace`")
-        if self.op == "search_replace" and self.replace is None:
+        if self.op == "search_replace" and (not self.search or self.replace is None):
             raise ValueError("search_replace needs non-empty `search` and a `replace`")
         if self.op == "full_file" and self.content is None:
             raise ValueError("full_file needs `content`")

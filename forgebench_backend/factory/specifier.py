@@ -63,6 +63,7 @@ def _code_has_body(block: str) -> bool:
 
 
 def _mask_strings(text: str) -> str:
+    # Mask quoted literals so required error strings/examples do not falsely trip the 12-token code-overlap check.
     return re.sub(r"\"[^\"]*\"|'[^']*'", "STR", text)
 
 

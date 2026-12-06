@@ -47,10 +47,13 @@ def harbor_available() -> bool:
     return _harbor_bin() is not None
 
 
-def _resolve_runner(runner: str) -> str:
+def resolve_runner(runner: str) -> str:
     if runner == "auto":
         return "harbor" if (docker_available() and harbor_available()) else "local"
     return runner
+
+
+_resolve_runner = resolve_runner
 
 
 def _local_lint_task(task_dir: Path) -> tuple[bool, list[str]]:
@@ -69,11 +72,33 @@ def _local_lint_task(task_dir: Path) -> tuple[bool, list[str]]:
         return False, [f"missing required files: {', '.join(missing)}"]
     try:
         assert_lf_only(task_dir)
-        tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
-        json.loads((task_dir / "tests" / "spec.json").read_text(encoding="utf-8"))
+        toml_data = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
+        spec_data = json.loads((task_dir / "tests" / "spec.json").read_text(encoding="utf-8"))
     except (ValueError, tomllib.TOMLDecodeError, json.JSONDecodeError) as exc:
         return False, [str(exc)]
-    return True, []
+
+    findings: list[str] = []
+    try:
+        from harbor.models.task.config import TaskConfig
+
+        TaskConfig.model_validate(toml_data)
+    except ImportError:
+        pass
+    except Exception as exc:
+        findings.append(f"task.toml failed Harbor TaskConfig validation: {exc}")
+
+    if not isinstance(spec_data, dict) or not isinstance(spec_data.get("fail_to_pass"), list):
+        findings.append("tests/spec.json must be a JSON object with a fail_to_pass list")
+    else:
+        feature_files = list((task_dir / "tests").glob("test_forge_*.py"))
+        if not feature_files:
+            findings.append("missing feature test module (tests/test_forge_*.py)")
+        for nodeid in spec_data.get("fail_to_pass", []):
+            if isinstance(nodeid, str) and "::" in nodeid:
+                rel_mod = nodeid.split("::", 1)[0]
+                if not (task_dir / rel_mod).is_file():
+                    findings.append(f"missing feature test module referenced by spec.json: {rel_mod}")
+    return (not findings), findings
 
 
 def lint_task(task_dir: Path, runner: str = "harbor") -> tuple[bool, list[str]]:
@@ -136,7 +161,11 @@ def harbor_trial(
     digest = (p.stdout[-1500:] + "\n" + p.stderr[-1500:]) if not rewards else ""
     if not rewards:
         return None, digest
-    reward = float(rewards[0].read_text(encoding="utf-8").strip())
+    raw_reward = rewards[0].read_text(encoding="utf-8").strip()
+    try:
+        reward = float(raw_reward)
+    except ValueError as exc:
+        return None, f"corrupted reward.txt ({raw_reward!r}): {exc}\n{p.stdout[-1000:]}\n{p.stderr[-1000:]}"
     out = rewards[0].parent / "pytest-stdout.txt"
     if reward != (0.0 if agent == "nop" else 1.0) and out.exists():
         digest = out.read_text(encoding="utf-8", errors="replace")[-3000:]
@@ -184,42 +213,45 @@ def validate(
     max_iter: int = 3,
     runner: str = "auto",
 ) -> tuple[Candidate, ValidationReport]:
-    resolved_runner = _resolve_runner(runner)
+    resolved_runner = resolve_runner(runner)
     attempts: list[ValidationAttempt] = []
     jobs_root = evidence / "jobs" / cand.task_id
-    for it in range(1, max_iter + 1):
-        task_dir = build_task(cand, tasks_dir)
-        lint_ok, findings = lint_task(task_dir, runner=resolved_runner)
-        nop = oracle = None
-        digest = ""
-        if lint_ok:
-            if resolved_runner == "harbor":
-                nop, d1 = harbor_trial(task_dir, "nop", jobs_root, f"{cand.task_id}-nop-{it}")
-                oracle, d2 = harbor_trial(task_dir, "oracle", jobs_root, f"{cand.task_id}-oracle-{it}")
+    try:
+        for it in range(1, max_iter + 1):
+            task_dir = build_task(cand, tasks_dir)
+            lint_ok, findings = lint_task(task_dir, runner=resolved_runner)
+            nop = oracle = None
+            digest = ""
+            if lint_ok:
+                if resolved_runner == "harbor":
+                    nop, d1 = harbor_trial(task_dir, "nop", jobs_root, f"{cand.task_id}-nop-{it}")
+                    oracle, d2 = harbor_trial(task_dir, "oracle", jobs_root, f"{cand.task_id}-oracle-{it}")
+                else:
+                    nop, d1 = local_trial(cand, "nop", profile, repo, artifacts, py)
+                    oracle, d2 = local_trial(cand, "oracle", profile, repo, artifacts, py)
+                digest = "\n".join(x for x in (f"nop: {d1}" if d1 else "", f"oracle: {d2}" if d2 else "") if x)
             else:
-                nop, d1 = local_trial(cand, "nop", profile, repo, artifacts, py)
-                oracle, d2 = local_trial(cand, "oracle", profile, repo, artifacts, py)
-            digest = "\n".join(x for x in (f"nop: {d1}" if d1 else "", f"oracle: {d2}" if d2 else "") if x)
-        else:
-            digest = "harbor lint findings:\n" + "\n".join(findings)
-        ok = lint_ok and nop == 0.0 and oracle == 1.0
-        att = ValidationAttempt(
-            iteration=it,
-            lint_passed=lint_ok,
-            lint_findings=findings,
-            nop_reward=nop,
-            oracle_reward=oracle,
-            passed=ok,
-            runner=resolved_runner,
-            failure_digest=digest[:4000],
-        )
-        attempts.append(att)
-        if ok:
-            break
-        if it < max_iter:
-            summary = f"nop_reward={nop} (want 0.0), oracle_reward={oracle} (want 1.0)\n{digest}"
-            cand = repair(cand, summary, profile, repo, artifacts, py)
-            att.repaired_with = f"synthesizer.repair -> attempt {cand.attempts}"
-    report = ValidationReport(task_id=cand.task_id, passed=attempts[-1].passed, attempts=attempts)
-    dump_json(report, evidence / cand.task_id / "validation.json")
+                digest = "harbor lint findings:\n" + "\n".join(findings)
+            ok = lint_ok and nop == 0.0 and oracle == 1.0
+            att = ValidationAttempt(
+                iteration=it,
+                lint_passed=lint_ok,
+                lint_findings=findings,
+                nop_reward=nop,
+                oracle_reward=oracle,
+                passed=ok,
+                runner=resolved_runner,
+                failure_digest=digest[:4000],
+            )
+            attempts.append(att)
+            if ok:
+                break
+            if it < max_iter:
+                summary = f"nop_reward={nop} (want 0.0), oracle_reward={oracle} (want 1.0)\n{digest}"
+                cand = repair(cand, summary, profile, repo, artifacts, py)
+                att.repaired_with = f"synthesizer.repair -> attempt {cand.attempts}"
+    finally:
+        if attempts:
+            report = ValidationReport(task_id=cand.task_id, passed=attempts[-1].passed, attempts=attempts)
+            dump_json(report, evidence / cand.task_id / "validation.json")
     return cand, report

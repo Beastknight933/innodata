@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -36,6 +37,25 @@ def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _safe_load_model(model_cls, path: Path):
+    if not path.is_file():
+        return None
+    try:
+        return load_json(model_cls, path)
+    except Exception:
+        return None
+
+
+def _safe_load_json(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
 def export(root: Path) -> dict:
     artifacts, evidence, tasks = root / "artifacts", root / "evidence", root / "tasks"
     profile = load_json(ProfileReport, artifacts / "profile.json") if (artifacts / "profile.json").exists() else None
@@ -44,20 +64,55 @@ def export(root: Path) -> dict:
     timings = _jsonl(evidence / "timings.jsonl")
 
     rows = []
+    consistent_certified: set[str] = set()
     for tdir in sorted(p for p in tasks.iterdir() if p.is_dir()) if tasks.exists() else []:
         tid = tdir.name
         val = evidence / tid / "validation.json"
         mut = evidence / tid / "mutation.json"
-        v = load_json(ValidationReport, val) if val.exists() else None
-        m = load_json(MutationReport, mut) if mut.exists() else None
-        last = v.attempts[-1] if v else None
-        cand = artifacts / "candidates" / tid / "candidate.json"
-        axis = json.loads(cand.read_text(encoding="utf-8"))["spec"]["axis"] if cand.exists() else ""
-        spec = (
-            json.loads((tdir / "tests" / "spec.json").read_text(encoding="utf-8"))
-            if (tdir / "tests" / "spec.json").exists()
-            else {}
+        err = evidence / tid / "error.txt"
+        has_error = err.is_file()
+        v = _safe_load_model(ValidationReport, val)
+        m = _safe_load_model(MutationReport, mut)
+        last = v.attempts[-1] if (v and v.attempts) else None
+        cand_data = _safe_load_json(artifacts / "candidates" / tid / "candidate.json")
+        axis = (cand_data.get("spec") or {}).get("axis", "") if cand_data else ""
+        spec_path = tdir / "tests" / "spec.json"
+        spec = _safe_load_json(spec_path) or {}
+
+        bundle_complete = (
+            cand_data is not None
+            and spec_path.is_file()
+            and (tdir / "task.toml").is_file()
+            and (tdir / "environment" / "Dockerfile").is_file()
+            and (tdir / "solution" / "solve.sh").is_file()
+            and (tdir / "tests" / "test.sh").is_file()
+            and (tdir / "tests" / "grade.py").is_file()
+            and bool(cand_data.get("test_module"))
+            and (tdir / "tests" / f"{cand_data['test_module']}.py").is_file()
+            and cand_data.get("f2p") == spec.get("fail_to_pass")
+            and cand_data.get("p2p") == spec.get("pass_to_pass")
         )
+        val_ok = bool(
+            not has_error
+            and v is not None
+            and v.task_id == tid
+            and v.passed
+            and last is not None
+            and last.passed
+            and last.nop_reward == 0.0
+            and last.oracle_reward == 1.0
+        )
+        mut_ok = bool(
+            not has_error
+            and m is not None
+            and m.task_id == tid
+            and m.passed
+            and m.evaluated >= 3
+            and m.killed >= math.ceil(2 * m.evaluated / 3)
+        )
+        if val_ok and mut_ok and bundle_complete and last.runner == "harbor" and m.runner == "harbor":
+            consistent_certified.add(tid)
+
         rows.append(
             {
                 "task_id": tid,
@@ -66,13 +121,13 @@ def export(root: Path) -> dict:
                 "p2p": len(spec.get("pass_to_pass", [])),
                 "nop_reward": last.nop_reward if last else None,
                 "oracle_reward": last.oracle_reward if last else None,
-                "validation_passed": bool(v and v.passed),
+                "validation_passed": val_ok,
                 "validation_runner": last.runner if last else None,
                 "repair_iterations": (len(v.attempts) - 1) if v else None,
                 "mutants_killed": m.killed if m else None,
                 "mutants_evaluated": m.evaluated if m else None,
                 "kill_rate": m.kill_rate if m else None,
-                "mutation_passed": bool(m and m.passed),
+                "mutation_passed": mut_ok,
                 "mutation_runner": m.runner if m else None,
             }
         )
@@ -101,14 +156,7 @@ def export(root: Path) -> dict:
             "rounds": plan.rounds,
         },
         "tasks": rows,
-        "certified": [
-            r["task_id"]
-            for r in rows
-            if r["validation_passed"]
-            and r["mutation_passed"]
-            and r["validation_runner"] == "harbor"
-            and r["mutation_runner"] == "harbor"
-        ],
+        "certified": [r["task_id"] for r in rows if r["task_id"] in consistent_certified],
         "llm": {
             "calls": len(llm),
             "prompt_tokens": sum(c.get("prompt_tokens") or 0 for c in llm),

@@ -31,6 +31,7 @@ from .schemas import (
 # ------------------------------------------------------------------ commit verification
 def verify_commit(repo: Path) -> dict:
     head = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
+    # Peel annotated tags via ^{commit}: an annotated tag object's SHA differs from its target commit SHA.
     peeled = run(["git", "rev-parse", f"{CLICK_TAG}^{{commit}}"], cwd=repo).stdout.strip()
     status = run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo).stdout.strip()
     return {
@@ -99,9 +100,17 @@ def run_pytest_once(py: Path, repo: Path, index: int, out_dir: Path) -> PytestRu
     t0 = time.monotonic()
     proc = run(pytest_cmd(py, report, ["tests"]), cwd=repo, timeout=1800)
     dur = time.monotonic() - t0
+    if proc.returncode not in (0, 5):
+        raise RuntimeError(
+            f"baseline pytest run {index} failed (exit={proc.returncode}):\n"
+            f"{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+        )
     if not report.exists():
         raise RuntimeError(f"pytest run {index} produced no report:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}")
     outcomes, counts = read_outcomes(report)
+    bad = sorted(k for k, v in outcomes.items() if v in ("failed", "error"))
+    if bad:
+        raise RuntimeError(f"baseline pytest run {index} recorded failing tests: {bad[:10]}")
     return PytestRun(
         index=index,
         exit_code=proc.returncode,
@@ -215,11 +224,17 @@ def profile(repo: Path, artifacts: Path, runs: int = 3) -> ProfileReport:
         [str(py), "-c", "import sys,pytest;print(sys.version.split()[0], pytest.__version__)"],
         check=True,
     ).stdout.split()
+    if runs < 1:
+        raise ValueError("runs must be >= 1")
     results = [run_pytest_once(py, repo, i + 1, artifacts / "profile_runs") for i in range(runs)]
+    if any(r.exit_code != 0 for r in results):
+        raise RuntimeError(f"baseline pytest runs did not exit cleanly: {[r.exit_code for r in results]}")
 
     all_ids = set().union(*(set(r.outcomes) for r in results))
     flaky = sorted(i for i in all_ids if len({r.outcomes.get(i, "<missing>") for r in results}) > 1)
     p2p = sorted(i for i in all_ids if all(r.outcomes.get(i) == "passed" for r in results))
+    if not p2p:
+        raise RuntimeError("baseline pytest runs yielded zero passing tests")
     symbol_map, exports = build_symbol_map(repo)
     slim = [r.model_copy(update={"outcomes": {}}) for r in results]
     report = ProfileReport(

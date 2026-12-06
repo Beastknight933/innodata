@@ -13,6 +13,7 @@ tasks/<id>/
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import tomli_w
@@ -120,8 +121,10 @@ import sys
 
 def main() -> None:
     try:
-        report = json.load(open(sys.argv[1], encoding="utf-8"))
-        spec = json.load(open(sys.argv[2], encoding="utf-8"))
+        with open(sys.argv[1], encoding="utf-8") as report_fh:
+            report = json.load(report_fh)
+        with open(sys.argv[2], encoding="utf-8") as spec_fh:
+            spec = json.load(spec_fh)
         reward = compute_reward(report, spec["fail_to_pass"], spec["pass_to_pass"])
     except Exception:
         reward = 0.0
@@ -197,8 +200,6 @@ def assert_lf_only(root: Path) -> None:
 
 def with_solution(task_dir: Path, patch: str, dest: Path) -> Path:
     """Copy a task folder and replace its solution/solve.sh patch (used by mutator)."""
-    import shutil
-
     rmtree_force(dest)
     shutil.copytree(task_dir, dest)
     write_lf(dest / "solution" / "solve.sh", solve_sh(patch), executable=True)
