@@ -23,7 +23,7 @@ T = TypeVar("T", bound=BaseModel)
 DEFAULT_MODELS = {
     "ANTHROPIC_API_KEY": "anthropic/claude-sonnet-5-5",
     "GEMINI_API_KEY": "gemini/gemini-3-flash-preview",
-    "OPENROUTER_API_KEY": "openrouter/qwen/qwen3-coder:free",
+    "OPENROUTER_API_KEY": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
 }
 
 GEMINI_FALLBACK_MODELS = [
@@ -71,23 +71,26 @@ def set_log_dir(path: str | Path) -> None:
 
 def _load_dotenv() -> None:
     try:
-        from dotenv import load_dotenv  # type: ignore[import-not-found]
+        from dotenv import find_dotenv, load_dotenv  # type: ignore[import-not-found]
     except ImportError:
         return
     if _ROOT_DIR is not None:
         root_env = _ROOT_DIR / ".env"
         if root_env.is_file():
             load_dotenv(dotenv_path=root_env, override=False)
-    load_dotenv(override=False)
+    env_file = find_dotenv(usecwd=True)
+    if env_file:
+        load_dotenv(dotenv_path=env_file, override=False)
 
 
 def _resolve_model_policy() -> tuple[str, bool]:
     """Return (selected_model, is_explicit_pin)."""
     _load_dotenv()
-    if os.environ.get("FORGEBENCH_MODEL"):
-        return os.environ["FORGEBENCH_MODEL"], True
+    model_override = os.environ.get("FORGEBENCH_MODEL", "").strip()
+    if model_override:
+        return model_override, True
     for key, model in DEFAULT_MODELS.items():
-        if os.environ.get(key):
+        if os.environ.get(key, "").strip():
             return model, False
     raise LLMError(
         "No LLM credentials: export GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENROUTER_API_KEY "
@@ -207,6 +210,10 @@ def _classify_error(exc: Exception) -> str:
         return "model_unavailable"
     if name in _TRANSIENT_ERRORS or status in (429, 500, 502, 503, 504):
         return "transient"
+    if name == "APIError" and any(
+        s in msg.lower() for s in ("peer closed connection", "incomplete chunked read", "temporarily", "overloaded")
+    ):
+        return "transient"
     return "bad_request"
 
 
@@ -308,7 +315,6 @@ def complete_json(
         allow_failover = opt_in in ("1", "true", "yes")
     else:
         allow_failover = opt_in not in ("0", "false", "no")
-
     schema = json.dumps(model_cls.model_json_schema(), indent=1)
     sys_msg = (
         system.rstrip()
@@ -354,7 +360,8 @@ def complete_json(
             raise
         total_api_calls += meta["attempt_count"]
         latency = time.monotonic() - t0
-        reply = resp.choices[0].message.content or ""
+        choices = getattr(resp, "choices", None) or []
+        reply = (choices[0].message.content or "") if choices else ""
         usage = getattr(resp, "usage", None)
         record = {
             "stage": stage,

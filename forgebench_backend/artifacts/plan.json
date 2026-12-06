@@ -1,0 +1,654 @@
+{
+  "base_sha": "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1",
+  "main_head": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+  "main_checked": true,
+  "proposals": [
+    {
+      "id": "regex-param-type",
+      "axis": "types",
+      "title": "RegexParamType with named-group extraction",
+      "summary": "New ParamType that validates input against a regex pattern and optionally returns extracted named groups as a dict.",
+      "behaviors": [
+        "When pattern has named groups and input matches, convert() returns a dict of group names to matched strings.",
+        "When pattern has no named groups and input matches, convert() returns the full match string.",
+        "When input does not match pattern, convert() raises BadParameter with message 'Value does not match pattern: <pattern>'.",
+        "shell_complete() returns empty list (regex values are not completable)."
+      ],
+      "public_api": [
+        {
+          "module": "click.types",
+          "qualname": "RegexParamType",
+          "change": "add",
+          "signature": "class RegexParamType(ParamType[dict[str, str] | str]):\n    def __init__(self, pattern: str | re.Pattern[str], *, fullmatch: bool = True) -> None: ...\n    def convert(self, value: str, param: Parameter | None, ctx: Context | None) -> dict[str, str] | str: ...\n    def get_metavar(self, param: Parameter, ctx: Context) -> str | None: ...\n    def shell_complete(self, ctx: Context, param: Parameter, incomplete: str) -> list[CompletionItem]: ...",
+          "summary": "ParamType that matches values against a regex pattern and extracts named groups."
+        }
+      ],
+      "target_files": [
+        "src/click/types.py"
+      ],
+      "novelty_keywords": [
+        "regex",
+        "named-groups",
+        "pattern-validation",
+        "dict-extraction"
+      ],
+      "est_loc": 60
+    },
+    {
+      "id": "enum-param-type",
+      "axis": "types",
+      "title": "EnumParamType for enum.Enum conversion",
+      "summary": "New ParamType that converts string input to enum.Enum members with case-insensitive matching and optional value-based lookup.",
+      "behaviors": [
+        "When input matches an enum member name (case-insensitive by default), convert() returns the enum member.",
+        "When input matches an enum member value and by_value=True, convert() returns the enum member.",
+        "When input matches neither name nor value, convert() raises BadParameter with message 'Invalid choice: <input>. Choose from <names>'.",
+        "shell_complete() returns CompletionItem for each enum member name (and value if by_value=True)."
+      ],
+      "public_api": [
+        {
+          "module": "click.types",
+          "qualname": "EnumParamType",
+          "change": "add",
+          "signature": "class EnumParamType(ParamType[enum.Enum]):\n    def __init__(self, enum_cls: type[enum.Enum], *, case_sensitive: bool = False, by_value: bool = False) -> None: ...\n    def convert(self, value: str, param: Parameter | None, ctx: Context | None) -> enum.Enum: ...\n    def get_metavar(self, param: Parameter, ctx: Context) -> str | None: ...\n    def get_missing_message(self, param: Parameter, ctx: Context | None) -> str: ...\n    def shell_complete(self, ctx: Context, param: Parameter, incomplete: str) -> list[CompletionItem]: ...",
+          "summary": "ParamType that converts strings to enum.Enum members with flexible matching."
+        }
+      ],
+      "target_files": [
+        "src/click/types.py"
+      ],
+      "novelty_keywords": [
+        "enum",
+        "case-insensitive",
+        "value-lookup",
+        "completion"
+      ],
+      "est_loc": 70
+    },
+    {
+      "id": "option-depends-on",
+      "axis": "options",
+      "title": "Option.depends_on for conditional requirement",
+      "summary": "New Option keyword argument 'depends_on' that makes an option required only when another option is present on the command line.",
+      "behaviors": [
+        "When option A has depends_on=['--flag-b'] and --flag-b is present, option A becomes required (MissingParameter if omitted).",
+        "When option A has depends_on=['--flag-b'] and --flag-b is absent, option A is optional and its default is used.",
+        "When depends_on references a non-existent option name, Command initialization raises TypeError with message 'depends_on references unknown option: <name>'.",
+        "Multiple depends_on entries are treated as OR (any one present triggers requirement)."
+      ],
+      "public_api": [
+        {
+          "module": "click.core",
+          "qualname": "Option.__init__",
+          "change": "modify",
+          "signature": "def __init__(self, *param_decls: str, depends_on: cabc.Sequence[str] | None = None, **attrs: t.Any) -> None: ...",
+          "summary": "Option constructor gains depends_on parameter for conditional requirement."
+        }
+      ],
+      "target_files": [
+        "src/click/core.py"
+      ],
+      "novelty_keywords": [
+        "conditional-required",
+        "depends-on",
+        "option-dependency",
+        "validation"
+      ],
+      "est_loc": 80
+    },
+    {
+      "id": "option-conflicts-with",
+      "axis": "options",
+      "title": "Option.conflicts_with for mutual exclusion",
+      "summary": "New Option keyword argument 'conflicts_with' that prevents an option from being used together with specified other options.",
+      "behaviors": [
+        "When option A has conflicts_with=['--opt-b'] and both are provided, parsing raises BadOptionUsage with message 'Option --opt-a cannot be used with --opt-b'.",
+        "When option A has conflicts_with=['--opt-b', '--opt-c'] and any conflicting option is present, same error is raised.",
+        "When conflicts_with references a non-existent option name, Command initialization raises TypeError with message 'conflicts_with references unknown option: <name>'.",
+        "Short and long option forms are both recognized for conflict detection."
+      ],
+      "public_api": [
+        {
+          "module": "click.core",
+          "qualname": "Option.__init__",
+          "change": "modify",
+          "signature": "def __init__(self, *param_decls: str, conflicts_with: cabc.Sequence[str] | None = None, **attrs: t.Any) -> None: ...",
+          "summary": "Option constructor gains conflicts_with parameter for mutual exclusion."
+        }
+      ],
+      "target_files": [
+        "src/click/core.py"
+      ],
+      "novelty_keywords": [
+        "mutual-exclusion",
+        "conflicts-with",
+        "option-validation",
+        "parsing"
+      ],
+      "est_loc": 75
+    },
+    {
+      "id": "help-formatter-write-table",
+      "axis": "formatting",
+      "title": "HelpFormatter.write_table for aligned columns",
+      "summary": "New HelpFormatter method write_table() that renders a list of rows as aligned columns with optional header and column alignment.",
+      "behaviors": [
+        "write_table(rows, headers=None, col_spacing=2, align=None) writes a formatted table to the buffer where each column width fits the widest cell.",
+        "When align is a list of '<', '>', '^' per column, cells are left/right/center aligned respectively.",
+        "When rows contain empty strings, columns still maintain alignment (empty cells render as spaces).",
+        "getvalue() after write_table returns the full buffer including the table with trailing newline."
+      ],
+      "public_api": [
+        {
+          "module": "click.formatting",
+          "qualname": "HelpFormatter.write_table",
+          "change": "add",
+          "signature": "def write_table(self, rows: cabc.Iterable[cabc.Sequence[str]], headers: cabc.Sequence[str] | None = None, col_spacing: int = 2, align: cabc.Sequence[str] | None = None) -> None: ...",
+          "summary": "Write an aligned table to the formatter buffer."
+        }
+      ],
+      "target_files": [
+        "src/click/formatting.py"
+      ],
+      "novelty_keywords": [
+        "table",
+        "aligned-columns",
+        "formatter",
+        "help-rendering"
+      ],
+      "est_loc": 50
+    },
+    {
+      "id": "command-help-epilog",
+      "axis": "formatting",
+      "title": "Command.epilog rendered after options in help",
+      "summary": "New Command attribute 'epilog' that renders a dedicated section after the options list in help output, separate from the main help text.",
+      "behaviors": [
+        "When Command has epilog='Additional notes...', get_help() output includes an 'Epilog:' heading followed by the epilog text after options.",
+        "When epilog is None (default), no epilog section appears in help output.",
+        "epilog text is wrapped to terminal width using the same wrapping logic as help text.",
+        "Context.get_help() and Command.get_help() both include the epilog section when present."
+      ],
+      "public_api": [
+        {
+          "module": "click.core",
+          "qualname": "Command.__init__",
+          "change": "modify",
+          "signature": "def __init__(self, name: str | None, ..., epilog: str | None = None, **attrs: t.Any) -> None: ...",
+          "summary": "Command constructor gains epilog parameter for post-options help section."
+        }
+      ],
+      "target_files": [
+        "src/click/core.py",
+        "src/click/formatting.py"
+      ],
+      "novelty_keywords": [
+        "epilog",
+        "help-section",
+        "post-options",
+        "formatting"
+      ],
+      "est_loc": 40
+    },
+    {
+      "id": "command-aliases",
+      "axis": "context",
+      "title": "Command.aliases for alternative invocation names",
+      "summary": "New Command attribute 'aliases' allowing a command to be invoked by alternative names in addition to its primary name.",
+      "behaviors": [
+        "When Command has aliases=['rm', 'del'], the command can be invoked as 'rm', 'del', or its primary name.",
+        "Context.invoked_subcommand returns the actual alias used (e.g., 'rm') not the primary name.",
+        "Help output shows aliases in the command listing as 'name (aliases: rm, del)'.",
+        "When an alias conflicts with another command's name or alias, Group initialization raises ValueError with message 'Alias <alias> conflicts with existing command'."
+      ],
+      "public_api": [
+        {
+          "module": "click.core",
+          "qualname": "Command.__init__",
+          "change": "modify",
+          "signature": "def __init__(self, name: str | None, ..., aliases: cabc.Sequence[str] | None = None, **attrs: t.Any) -> None: ...",
+          "summary": "Command constructor gains aliases parameter for alternative invocation names."
+        }
+      ],
+      "target_files": [
+        "src/click/core.py"
+      ],
+      "novelty_keywords": [
+        "aliases",
+        "alternative-names",
+        "command-resolution",
+        "invocation"
+      ],
+      "est_loc": 65
+    },
+    {
+      "id": "group-default-callback",
+      "axis": "context",
+      "title": "Group.default_callback for no-subcommand fallback",
+      "summary": "New Group attribute 'default_callback' that is invoked when the group is called without a subcommand (instead of showing help or error).",
+      "behaviors": [
+        "When Group has default_callback=my_func and user runs 'cli' without subcommand, my_func(ctx) is called and its return value becomes the command result.",
+        "When default_callback is None (default) and no_args_is_help=False, the existing NoArgsIsHelpError or UsageError behavior is preserved.",
+        "default_callback receives the Context as first argument (like a normal command callback).",
+        "If default_callback raises ClickException, it is handled normally (show error, exit)."
+      ],
+      "public_api": [
+        {
+          "module": "click.core",
+          "qualname": "Group.__init__",
+          "change": "modify",
+          "signature": "def __init__(self, name: str | None, ..., default_callback: t.Callable[[Context], t.Any] | None = None, **attrs: t.Any) -> None: ...",
+          "summary": "Group constructor gains default_callback for no-subcommand fallback behavior."
+        }
+      ],
+      "target_files": [
+        "src/click/core.py"
+      ],
+      "novelty_keywords": [
+        "default-callback",
+        "no-subcommand",
+        "fallback",
+        "group-invocation"
+      ],
+      "est_loc": 55
+    },
+    {
+      "id": "cli-runner-capture-prompts",
+      "axis": "termui_testing",
+      "title": "CliRunner.capture_prompts context manager",
+      "summary": "New CliRunner method capture_prompts() returning a context manager that records all prompt/confirm interactions for assertion in tests.",
+      "behaviors": [
+        "Inside capture_prompts(), calls to click.prompt() and click.confirm() return predefined values from a sequence and record the prompt text, default, and user input.",
+        "The context manager yields a PromptCapture object with .prompts list of dicts containing 'text', 'default', 'hide_input', 'response'.",
+        "When predefined responses are exhausted, subsequent prompts raise RuntimeError with message 'No more predefined prompt responses available'.",
+        "Nested capture_prompts() contexts work independently (inner context uses its own response sequence)."
+      ],
+      "public_api": [
+        {
+          "module": "click.testing",
+          "qualname": "CliRunner.capture_prompts",
+          "change": "add",
+          "signature": "def capture_prompts(self, responses: cabc.Sequence[str | bool]) -> cabc.ContextManager[PromptCapture]: ...",
+          "summary": "Context manager capturing prompt/confirm interactions with predefined responses."
+        },
+        {
+          "module": "click.testing",
+          "qualname": "PromptCapture",
+          "change": "add",
+          "signature": "class PromptCapture:\n    prompts: list[dict[str, t.Any]]\n    def __init__(self) -> None: ...",
+          "summary": "Object recording captured prompt interactions."
+        }
+      ],
+      "target_files": [
+        "src/click/testing.py",
+        "src/click/termui.py"
+      ],
+      "novelty_keywords": [
+        "prompt-capture",
+        "testing",
+        "mock-input",
+        "context-manager"
+      ],
+      "est_loc": 90
+    },
+    {
+      "id": "cli-runner-isolated-progressbar",
+      "axis": "termui_testing",
+      "title": "CliRunner.isolated_progressbar for progress capture",
+      "summary": "New CliRunner method isolated_progressbar() returning a context manager that captures all progressbar render frames for deterministic testing.",
+      "behaviors": [
+        "Inside isolated_progressbar(), click.progressbar() yields a ProgressBar that records each render_progress() call instead of writing to terminal.",
+        "The context manager yields a ProgressCapture object with .frames list of dicts containing 'bar', 'info', 'pct', 'eta'.",
+        "ProgressBar.update() and .finish() work normally but don't write to stdout/stderr.",
+        "When progressbar is used outside isolated_progressbar(), normal terminal rendering occurs (no interference)."
+      ],
+      "public_api": [
+        {
+          "module": "click.testing",
+          "qualname": "CliRunner.isolated_progressbar",
+          "change": "add",
+          "signature": "def isolated_progressbar(self) -> cabc.ContextManager[ProgressCapture]: ...",
+          "summary": "Context manager capturing progressbar render frames for testing."
+        },
+        {
+          "module": "click.testing",
+          "qualname": "ProgressCapture",
+          "change": "add",
+          "signature": "class ProgressCapture:\n    frames: list[dict[str, t.Any]]\n    def __init__(self) -> None: ...",
+          "summary": "Object recording captured progressbar render frames."
+        }
+      ],
+      "target_files": [
+        "src/click/testing.py",
+        "src/click/termui.py"
+      ],
+      "novelty_keywords": [
+        "progressbar-capture",
+        "testing",
+        "render-frames",
+        "deterministic"
+      ],
+      "est_loc": 85
+    }
+  ],
+  "verdicts": [
+    {
+      "proposal_id": "regex-param-type",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "enum-param-type",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "option-depends-on",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "option-conflicts-with",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "help-formatter-write-table",
+      "passed": false,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": false,
+          "detail": "keyword 'table' matches post-pin commit: 8abb77a Merge stable into main (#3911)"
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "command-help-epilog",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "command-aliases",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "group-default-callback",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "cli-runner-capture-prompts",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    },
+    {
+      "proposal_id": "cli-runner-isolated-progressbar",
+      "passed": true,
+      "checks": [
+        {
+          "name": "symbol_collision",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "git_history",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "upstream_main",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "changelog",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "shape",
+          "passed": true,
+          "detail": ""
+        }
+      ]
+    }
+  ],
+  "selected": [
+    "regex-param-type",
+    "option-depends-on",
+    "command-help-epilog",
+    "group-default-callback",
+    "cli-runner-capture-prompts"
+  ],
+  "rounds": 1
+}

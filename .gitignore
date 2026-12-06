@@ -1,5 +1,6 @@
 .env
 .env.*
+*APIKEY*
 __pycache__/
 *.pyc
 .venv/

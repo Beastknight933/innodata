@@ -183,17 +183,22 @@ def _make_candidate(tid: str = "task-demo") -> tuple[TaskSpec, Candidate]:
 
 def _find_working_bash() -> str | None:
     candidates: list[str] = []
+    if os.name == "nt":
+        for p in (
+            r"C:\Programs\Git\bin\bash.exe",
+            r"C:\Program Files\Git\bin\bash.exe",
+        ):
+            if Path(p).is_file():
+                candidates.append(p)
+    else:
+        for p in ("/bin/bash", "/usr/bin/bash"):
+            if Path(p).is_file():
+                candidates.append(p)
     which_bash = shutil.which("bash")
-    if which_bash:
-        candidates.append(which_bash)
-    for p in (
-        r"C:\Programs\Git\bin\bash.exe",
-        r"C:\Program Files\Git\bin\bash.exe",
-        "/bin/bash",
-        "/usr/bin/bash",
-    ):
-        if Path(p).is_file() and p not in candidates:
-            candidates.append(p)
+    if which_bash and which_bash not in candidates:
+        # Avoid Windows System32 WSL bash.exe which cannot directly execute C:/... paths with Windows python.exe.
+        if not (os.name == "nt" and "system32" in which_bash.lower()):
+            candidates.append(which_bash)
     for cand in candidates:
         try:
             proc = subprocess.run([cand, "-c", "exit 0"], capture_output=True, timeout=10)

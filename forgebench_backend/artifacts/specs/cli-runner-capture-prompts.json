@@ -1,0 +1,32 @@
+{
+  "task_id": "cli-runner-capture-prompts",
+  "axis": "termui_testing",
+  "title": "CliRunner.capture_prompts context manager",
+  "instruction_md": "Summary: Add a `capture_prompts()` method to `CliRunner` that returns a context manager for recording and controlling `click.prompt()` and `click.confirm()` interactions during CLI tests. The context manager yields a `PromptCapture` object whose `prompts` attribute accumulates dictionaries describing each prompt encountered.\n\n## Interface\n```python\nimport collections.abc as cabc\nimport typing as t\n\nclass PromptCapture:\n    prompts: list[dict[str, t.Any]]\n    def __init__(self) -> None: ...\n\nclass CliRunner:\n    def capture_prompts(self, responses: cabc.Sequence[str | bool]) -> cabc.ContextManager[PromptCapture]: ...\n```\n\n## Behaviour\n1. `CliRunner.capture_prompts(responses)` returns a context manager that, when entered, installs a hook so that any call to `click.prompt()` or `click.confirm()` inside the `with` block consumes the next value from `responses` and returns it as the user input.\n2. Each consumed response is recorded in the yielded `PromptCapture.prompts` list as a dictionary with keys:\n   - `'text'`: the prompt text passed to `click.prompt`/`click.confirm`\n   - `'default'`: the default value (or `None` if not supplied)\n   - `'hide_input'`: the `hide_input` argument value (for `click.prompt`; `False` for `click.confirm`)\n   - `'response'`: the value taken from `responses` and returned to the caller\n3. The hook applies to all `click.prompt` and `click.confirm` calls executed while the context is active, regardless of whether they are invoked directly or through a command run via `CliRunner.invoke()`.\n4. If a prompt occurs after the `responses` sequence is exhausted, a `RuntimeError` is raised with the exact message `\"No more predefined prompt responses available\"`.\n5. Nested `capture_prompts()` contexts operate independently: the inner context uses its own `responses` sequence and records to its own `PromptCapture.prompts` list; exiting the inner context restores the outer context's hook.\n6. Existing `CliRunner` behaviour (e.g., `invoke()`, `isolated_filesystem()`) continues to work unchanged when `capture_prompts` is not used.\n\n## Errors and edge cases\n- `responses` may be any `Sequence[str | bool]` (list, tuple, etc.); an empty sequence is allowed but will cause the first prompt to raise `RuntimeError`.\n- The `RuntimeError` message must match exactly `\"No more predefined prompt responses available\"`.\n- If `click.prompt` is called with `type=` or `value_proc=`, the predefined response is returned directly without conversion; the test author is responsible for providing a value of the correct type.\n- `PromptCapture.prompts` is a mutable list; modifications after the context exits are permitted but not required.\n\n## Examples\n```python\nrunner = CliRunner()\n\n# Basic usage\nwith runner.capture_prompts(['Alice', 'y']) as cap:\n    result = runner.invoke(cli, ['ask'])\n# cap.prompts == [\n#     {'text': 'Name', 'default': None, 'hide_input': False, 'response': 'Alice'},\n#     {'text': 'Continue?', 'default': False, 'hide_input': False, 'response': True}\n# ]\n\n# Exhausted responses\nwith runner.capture_prompts(['only']) as cap:\n    click.prompt('First')   # returns 'only'\n    click.prompt('Second')  # raises RuntimeError\n\n# Nested contexts\nwith runner.capture_prompts(['outer']) as outer_cap:\n    click.prompt('A')  # returns 'outer'\n    with runner.capture_prompts(['inner1', 'inner2']) as inner_cap:\n        click.prompt('B')  # returns 'inner1'\n        click.prompt('C')  # returns 'inner2'\n    click.prompt('D')  # raises RuntimeError (outer sequence exhausted)\n```\n",
+  "public_api": [
+    {
+      "module": "click.testing",
+      "qualname": "CliRunner.capture_prompts",
+      "change": "add",
+      "signature": "def capture_prompts(self, responses: cabc.Sequence[str | bool]) -> cabc.ContextManager[PromptCapture]: ...",
+      "summary": "Context manager capturing prompt/confirm interactions with predefined responses."
+    },
+    {
+      "module": "click.testing",
+      "qualname": "PromptCapture",
+      "change": "add",
+      "signature": "class PromptCapture:\n    prompts: list[dict[str, t.Any]]\n    def __init__(self) -> None: ...",
+      "summary": "Object recording captured prompt interactions."
+    }
+  ],
+  "behaviors": [
+    "Inside capture_prompts(), calls to click.prompt() and click.confirm() return predefined values from a sequence and record the prompt text, default, and user input.",
+    "The context manager yields a PromptCapture object with .prompts list of dicts containing 'text', 'default', 'hide_input', 'response'.",
+    "When predefined responses are exhausted, subsequent prompts raise RuntimeError with message 'No more predefined prompt responses available'.",
+    "Nested capture_prompts() contexts work independently (inner context uses its own response sequence)."
+  ],
+  "lint": {
+    "passed": true,
+    "violations": []
+  }
+}

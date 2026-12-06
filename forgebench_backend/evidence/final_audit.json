@@ -1,0 +1,152 @@
+{
+  "audit_date": "2026-12-04",
+  "repository": "https://github.com/Beastknight933/innodata",
+  "branch": "main",
+  "previous_commit": "3bb952e8e117830b1c005a892ab4b2ee52344573",
+  "verdict": "PARTIALLY COMPLETE",
+  "environment": {
+    "os": "Windows-11-10.0.26200-SP0",
+    "python_version": "3.12.10",
+    "forgebench_version": "0.1.0",
+    "harbor_version": "0.25.0",
+    "pytest_version": "9.2.0",
+    "litellm_version": "1.80.0",
+    "model_provider": "openrouter",
+    "model_id": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+    "docker_available": false,
+    "wsl2_available": false
+  },
+  "unresolved_blockers": [
+    {
+      "id": "docker_engine_missing",
+      "category": "environment",
+      "detail": "Docker CLI and Docker Desktop Engine are not installed on this Windows host; Harbor container trials cannot run."
+    },
+    {
+      "id": "wsl2_missing",
+      "category": "environment",
+      "detail": "WSL2 is not installed (`wsl -l -v` failed); Linux environment required for Docker/Harbor and 2,434 Linux pass_to_pass tests."
+    },
+    {
+      "id": "windows_posix_p2p_mismatch",
+      "category": "environment",
+      "detail": "Committed artifacts/profile.json contains 2,434 Linux-passing tests; native Windows skips 111 POSIX tests, blocking Stage 4 solution_no_regression on Windows."
+    },
+    {
+      "id": "gemini_anthropic_keys_missing",
+      "category": "credentials",
+      "detail": "GEMINI_API_KEY and ANTHROPIC_API_KEY are unset; OpenRouter free-tier key was used for Stages 2-4."
+    }
+  ],
+  "defects_resolved": [
+    "factory/llm.py: Use find_dotenv(usecwd=True), strip env vars, resolve_model() before importing litellm, guard empty choices, replace retired qwen3-coder:free default, retry transient mid-stream APIError disconnects.",
+    "factory/planner.py: Allow --allow-no-main in novelty_gate() when main_checked=True and main_sha is None.",
+    "factory/specifier.py: Allow ClassDef interface stubs with ellipsis methods and value-less AnnAssign in _code_has_body(); add retry temperature 0.3 and offending-block hints in generate_spec().",
+    "factory/synthesizer.py: Increase _read_target_files cap from 90,000 to 180,000 chars so full src/click/core.py (149k chars) is included.",
+    "factory/validator.py: Handle OSError on harbor CLI invocations and invalid float values in reward.txt.",
+    "factory/schemas.py: Guard compute_reward() against non-dict payloads/entries and normalize CRLF in run() TimeoutExpired.",
+    ".gitignore / forgebench_backend/.gitignore: Ignore *APIKEY* files and artifacts/candidates/*/runs/."
+  ],
+  "pipeline_status": {
+    "init_repo": "PASS",
+    "stage_1_profile": "PASS_PREEXISTING_VALIDATED",
+    "stage_2_plan": "PASS",
+    "stage_3_specify": "PASS_5_OF_5",
+    "stage_4_synthesize": "FAIL_ATTEMPT_1_AND_WINDOWS_P2P_BLOCKED",
+    "stage_5_package": "NOT_RUN_MAIN_WORKSPACE",
+    "stage_6_validate": "BLOCKED_NO_DOCKER",
+    "stage_7_mutate": "NOT_RUN_MAIN_WORKSPACE",
+    "report": "PASS"
+  },
+  "five_task_status": {
+    "regex-param-type": {"spec": "PASS", "candidate": "FAIL_ATTEMPT_1", "harbor_lint": "NOT_RUN", "benchmark_execution": "BLOCKED"},
+    "option-depends-on": {"spec": "PASS", "candidate": "FAIL_ATTEMPT_1", "harbor_lint": "NOT_RUN", "benchmark_execution": "BLOCKED"},
+    "command-help-epilog": {"spec": "PASS", "candidate": "FAIL_ATTEMPT_1", "harbor_lint": "NOT_RUN", "benchmark_execution": "BLOCKED"},
+    "group-default-callback": {"spec": "PASS", "candidate": "FAIL_ATTEMPT_1", "harbor_lint": "NOT_RUN", "benchmark_execution": "BLOCKED"},
+    "cli-runner-capture-prompts": {"spec": "PASS", "candidate": "FAIL_ATTEMPT_1", "harbor_lint": "NOT_RUN", "benchmark_execution": "BLOCKED"}
+  },
+  "artifact_validation": {
+    "profile_json": {
+      "exists": true,
+      "valid": true,
+      "p2p_universe": 2434,
+      "flaky_tests": 0,
+      "deterministic": true,
+      "commit_ok": true,
+      "tag_peels_to_sha": true
+    },
+    "plan_json": {
+      "exists": true,
+      "valid": true,
+      "proposed": 10,
+      "passed_novelty": 9,
+      "selected": [
+        "regex-param-type",
+        "option-depends-on",
+        "command-help-epilog",
+        "group-default-callback",
+        "cli-runner-capture-prompts"
+      ],
+      "rounds": 1
+    },
+    "specs": {
+      "count": 5,
+      "lint_passed": 5,
+      "lint_failed": 0
+    },
+    "candidates_count": 0,
+    "tasks_count": 0,
+    "summary_json": {
+      "exists": true,
+      "certified": [],
+      "llm_calls": 46,
+      "prompt_tokens": 210300,
+      "completion_tokens": 107385,
+      "latency_s": 2967.8,
+      "failed_calls": 1
+    }
+  },
+  "test_results": {
+    "full_suite_post_edit": {
+      "command": ".venv\\Scripts\\python.exe -m pytest tests/ -v",
+      "executed": 53,
+      "passed": 53,
+      "failed": 0,
+      "skipped": 4,
+      "duration_s": 113.63
+    },
+    "existing_offline_suite": {
+      "command": ".venv\\Scripts\\python.exe -m pytest tests/test_factory.py -q",
+      "executed": 26,
+      "passed": 26,
+      "failed": 0,
+      "skipped": 4,
+      "duration_s": 1.33
+    },
+    "unit_and_failure_suite": {
+      "command": ".venv\\Scripts\\python.exe -m pytest tests/test_unit_comprehensive.py -q",
+      "executed": 20,
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 2.06
+    },
+    "integration_and_e2e_suite": {
+      "command": ".venv\\Scripts\\python.exe -m pytest tests/test_integration_e2e.py -q",
+      "executed": 7,
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 138.98
+    },
+    "real_click_linux_profile_integration_windows": {
+      "command": "FORGEBENCH_CLICK_REPO=click-base .venv\\Scripts\\python.exe -m pytest tests/ -v -k \"pipeline_gates or gate_rejects or mutation_gate\"",
+      "executed": 4,
+      "passed": 2,
+      "failed": 2,
+      "skipped": 0,
+      "duration_s": 139.08,
+      "note": "Initial-baseline run confirming 111 POSIX tests in Linux profile.json skip on native Windows."
+    }
+  }
+}

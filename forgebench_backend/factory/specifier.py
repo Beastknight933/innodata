@@ -48,12 +48,22 @@ def _code_has_body(block: str) -> bool:
     except SyntaxError:
         return bool(re.search(r"^\s*(return|raise|yield|assert)\b", block, re.M))
     for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             body = [
                 n
                 for n in node.body
                 if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
                 and not isinstance(n, ast.Pass)
+            ]
+            if body:
+                return True
+        elif isinstance(node, ast.ClassDef):
+            body = [
+                n
+                for n in node.body
+                if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
+                and not isinstance(n, (ast.Pass, ast.FunctionDef, ast.AsyncFunctionDef))
+                and not (isinstance(n, ast.AnnAssign) and n.value is None)
             ]
             if body:
                 return True
@@ -139,7 +149,8 @@ value, ordering rule and edge case the tests could assert MUST be written down h
 python block containing only signatures with `...` bodies is fine).
 - Do NOT say how to implement: no file names, no line numbers, no private/internal helper names, \
 no algorithm outline, no "modify the X function", no diffs, no code bodies, no mention of tests, \
-grading or pytest. Short usage examples (calls and expected results/output) are encouraged.
+grading or pytest. Short usage examples (calls and expected results/output as `# -> ...` comments, \
+never `assert`, `raise`, or `def` bodies inside fenced blocks) are encouraged.
 - Existing behaviour must keep working; say so in one sentence.
 - Sections: a one-paragraph Summary, `## Interface`, `## Behaviour` (numbered, one rule each), \
 `## Errors and edge cases`, `## Examples`. 700-5000 characters. Plain Markdown, LF only.
@@ -165,16 +176,34 @@ def generate_spec(
     feedback = ""
     result: LintResult | None = None
     text = ""
-    for _ in range(max_attempts):
-        draft = complete_json(SPEC_SYSTEM, user + feedback, _Draft, stage="specify", task_id=prop.id)
+    for attempt in range(max_attempts):
+        draft = complete_json(
+            SPEC_SYSTEM,
+            user + feedback,
+            _Draft,
+            stage="specify",
+            task_id=prop.id,
+            temperature=0.0 if attempt == 0 else 0.3,
+        )
         text = draft.instruction_md.replace("\r\n", "\n").strip() + "\n"
         result = lint_instruction(text, prop.public_api, known)
         if result.passed:
             break
+        bad_blocks = [b.strip()[:200] for b in _fences(text) if _code_has_body(b)]
+        block_hint = (
+            "\nOffending fenced block(s) detected:\n"
+            + "\n---\n".join(bad_blocks)
+            + "\nDo NOT use ``` fenced code blocks in `## Examples`; rewrite `## Examples` as plain prose or bullet points with inline backticks instead."
+            if bad_blocks
+            else ""
+        )
         feedback = (
             "\n\nYour previous draft was rejected by the linter:\n- "
             + "\n- ".join(result.violations)
-            + "\nFix every item and return the full corrected statement."
+            + block_hint
+            + "\nNote: in fenced code blocks (including ## Examples), only function/class signatures with `...` bodies "
+            "or flat single-line calls with `# -> ...` comments are allowed (no `def` bodies, `return`, `assert`, or `raise`)."
+            "\nFix every item and return the full corrected statement."
         )
     assert result is not None
     spec = TaskSpec(

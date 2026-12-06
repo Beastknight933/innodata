@@ -110,7 +110,12 @@ def lint_task(task_dir: Path, runner: str = "harbor") -> tuple[bool, list[str]]:
     cmd = [harbor_bin, "lint", "--json", str(task_dir)]
     for rule in LINT_IGNORE:
         cmd += ["--ignore", rule]
-    p = run(cmd, timeout=120)
+    try:
+        p = run(cmd, timeout=120)
+    except OSError as exc:
+        if runner == "local":
+            return _local_lint_task(task_dir)
+        return False, [f"harbor lint failed to execute: {exc}"]
     findings: list[str] = []
     try:
         data = json.loads(p.stdout)
@@ -138,25 +143,28 @@ def harbor_trial(
     if jobs.exists():
         rmtree_force(jobs)
     harbor_bin = _harbor_bin() or "harbor"
-    p = run(
-        [
-            harbor_bin,
-            "run",
-            "-p",
-            str(task_dir),
-            "-a",
-            agent,
-            "-e",
-            "docker",
-            "-o",
-            str(jobs_root),
-            "--job-name",
-            name,
-            "-y",
-            "-q",
-        ],
-        timeout=timeout,
-    )
+    try:
+        p = run(
+            [
+                harbor_bin,
+                "run",
+                "-p",
+                str(task_dir),
+                "-a",
+                agent,
+                "-e",
+                "docker",
+                "-o",
+                str(jobs_root),
+                "--job-name",
+                name,
+                "-y",
+                "-q",
+            ],
+            timeout=timeout,
+        )
+    except OSError as exc:
+        return None, f"harbor run failed to execute: {exc}"
     rewards = _find_rewards(jobs)
     digest = (p.stdout[-1500:] + "\n" + p.stderr[-1500:]) if not rewards else ""
     if not rewards:
@@ -165,7 +173,7 @@ def harbor_trial(
     try:
         reward = float(raw_reward)
     except ValueError as exc:
-        return None, f"corrupted reward.txt ({raw_reward!r}): {exc}\n{p.stdout[-1000:]}\n{p.stderr[-1000:]}"
+        return None, f"invalid reward.txt value (corrupted: {raw_reward!r}): {exc}\n{p.stdout[-1000:]}\n{p.stderr[-1000:]}"
     out = rewards[0].parent / "pytest-stdout.txt"
     if reward != (0.0 if agent == "nop" else 1.0) and out.exists():
         digest = out.read_text(encoding="utf-8", errors="replace")[-3000:]

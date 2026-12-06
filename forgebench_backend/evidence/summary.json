@@ -1,0 +1,37 @@
+{
+  "base_commit": "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1",
+  "profile": {
+    "deterministic": true,
+    "p2p_universe": 2434,
+    "flaky": 0,
+    "commit_ok": true,
+    "tag_peels_to_sha": true
+  },
+  "plan": {
+    "proposed": 10,
+    "passed_novelty": 9,
+    "selected": [
+      "regex-param-type",
+      "option-depends-on",
+      "command-help-epilog",
+      "group-default-callback",
+      "cli-runner-capture-prompts"
+    ],
+    "main_head": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+    "rounds": 1
+  },
+  "tasks": [],
+  "certified": [],
+  "llm": {
+    "calls": 46,
+    "prompt_tokens": 210300,
+    "completion_tokens": 107385,
+    "latency_s": 2967.8,
+    "failed_calls": 1
+  },
+  "stage_seconds": {
+    "2-plan": 119.81,
+    "3-specify": 1202.19,
+    "4-synthesize": 2174.54
+  }
+}

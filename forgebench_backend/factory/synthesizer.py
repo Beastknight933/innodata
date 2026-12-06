@@ -358,7 +358,7 @@ statement. (5) Deterministic: no sleep, random, time, network, env or terminal-s
 - notes: one line."""
 
 
-def _read_target_files(sandbox: Path, files: list[str], cap: int = 90_000) -> str:
+def _read_target_files(sandbox: Path, files: list[str], cap: int = 180_000) -> str:
     chunks, used = [], 0
     for f in files:
         txt = (sandbox / f).read_text(encoding="utf-8")

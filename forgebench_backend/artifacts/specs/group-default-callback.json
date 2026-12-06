@@ -1,0 +1,25 @@
+{
+  "task_id": "group-default-callback",
+  "axis": "context",
+  "title": "Group.default_callback for no-subcommand fallback",
+  "instruction_md": "Summary: Add a `default_callback` parameter to `click.core.Group` that is invoked when the group is invoked without any subcommand, allowing a custom fallback behavior instead of showing help or raising an error.\n\n## Interface\n```python\nimport typing as t\nfrom click.core import Context, Group\n\nclass Group:\n    def __init__(\n        self,\n        name: str | None,\n        *,\n        default_callback: t.Callable[[Context], t.Any] | None = None,\n        **attrs: t.Any,\n    ) -> None: ...\n```\n\n## Behaviour\n1. When a `Group` is instantiated with `default_callback=my_func` and the user invokes the group without a subcommand, `my_func(ctx)` is called where `ctx` is the current `Context`. The return value of `my_func` becomes the command result.\n2. When `default_callback` is `None` (the default) and `no_args_is_help=False`, the existing behaviour (raising `NoArgsIsHelpError` or `UsageError`) is preserved.\n3. The `default_callback` receives the `Context` as its first argument, matching the signature of a normal command callback.\n4. If `default_callback` raises a `ClickException`, it is handled by Click's normal error-handling machinery (error message printed, non-zero exit).\n\n## Errors and edge cases\n- If `default_callback` is not callable and not `None`, a `TypeError` is raised at group construction time.\n- The `default_callback` is only invoked when no subcommand is provided; if a subcommand is given, it runs normally and `default_callback` is not called.\n- The `default_callback` does not affect the behaviour of `--help` or other built-in options.\n- Existing groups without `default_callback` continue to work exactly as before.\n\n## Examples\n- Creating a group with a default callback: `click.group(default_callback=lambda ctx: click.echo('default'))` — invoking the CLI without a subcommand prints `default` and returns `None`.\n- Adding a subcommand to the same group: the subcommand works normally when invoked, while the no-argument case still triggers the default callback.\n- Omitting `default_callback` (or passing `None`) preserves the current help-or-error behaviour when no subcommand is given.\n",
+  "public_api": [
+    {
+      "module": "click.core",
+      "qualname": "Group.__init__",
+      "change": "modify",
+      "signature": "def __init__(self, name: str | None, ..., default_callback: t.Callable[[Context], t.Any] | None = None, **attrs: t.Any) -> None: ...",
+      "summary": "Group constructor gains default_callback for no-subcommand fallback behavior."
+    }
+  ],
+  "behaviors": [
+    "When Group has default_callback=my_func and user runs 'cli' without subcommand, my_func(ctx) is called and its return value becomes the command result.",
+    "When default_callback is None (default) and no_args_is_help=False, the existing NoArgsIsHelpError or UsageError behavior is preserved.",
+    "default_callback receives the Context as first argument (like a normal command callback).",
+    "If default_callback raises ClickException, it is handled normally (show error, exit)."
+  ],
+  "lint": {
+    "passed": true,
+    "violations": []
+  }
+}
