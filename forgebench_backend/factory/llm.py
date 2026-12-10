@@ -309,6 +309,8 @@ def complete_json(
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     import litellm  # lazy import so offline tests and deterministic gates need no network/SDK
 
+    litellm.drop_params = True
+
     primary_model, is_pinned = _resolve_model_policy()
     opt_in = os.environ.get("FORGEBENCH_GEMINI_FALLBACK", "").strip().lower()
     if is_pinned:
